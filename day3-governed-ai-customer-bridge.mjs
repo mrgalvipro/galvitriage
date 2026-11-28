@@ -19,7 +19,7 @@ const DAY3_CUSTOMER_BRIDGE_SOURCE = String.raw`(()=>{
   const rendered=new Map();
   const terminalPreconditions=new Map();
   const TERMINAL_PRECONDITION_CODES=new Set(['GV_DAY3_LEGACY_SCORE_CONTRACT','GV_DAY3_SESSION_REQUIRED']);
-  let canonicalPromise=null;
+  let canonicalPromise=null,canonicalSession='';
   const q=(selector)=>document.querySelector(selector);
   const byId=(id)=>document.getElementById(id);
   const text=(value)=>String(value??'').trim();
@@ -60,9 +60,10 @@ const DAY3_CUSTOMER_BRIDGE_SOURCE = String.raw`(()=>{
   }
 
   async function ensureCanonicalContext(){
-    if(canonicalPromise)return canonicalPromise;
-    canonicalPromise=(async()=>{
-      const sid=session();
+    const sid=session();
+    if(canonicalPromise&&canonicalSession===sid)return canonicalPromise;
+    canonicalSession=sid;
+    const pending=(async()=>{
       if(!sid)throw Object.assign(new Error('A valid GalviCare session is required before governed intelligence can run.'),{code:'GV_DAY3_SESSION_REQUIRED'});
       const legacy=assertLegacyScoreContract(scoreResult());
       const response=await api('/api/v1/day3/customer-bootstrap',{
@@ -78,6 +79,7 @@ const DAY3_CUSTOMER_BRIDGE_SOURCE = String.raw`(()=>{
       if(!data.context_id||!data.principal_id||!data.bmr_id)throw Object.assign(new Error('Canonical Day 3 principal/BHR context was not returned.'),{code:'GV_DAY3_CANONICAL_CONTEXT_MISSING'});
       const visible=number(legacy.galviscore_score),canonical=number(data.canonical_score);
       if(visible===null||canonical===null||Math.abs(visible-canonical)>1)throw Object.assign(new Error('Day 3 STOP: canonical score does not match the visible deterministic GalviScore.'),{code:'GV_DAY3_CUSTOMER_SCORE_MISMATCH'});
+      if(session()!==sid)throw new Error('The GalviCare session changed during recovery.');
       return saveStore({
         legacy_session_id:sid,session_id:sid,context_id:data.context_id,founder_id:data.founder_id||data.principal_id,
         principal_id:data.principal_id,bmr_id:data.bmr_id,venture_id:data.venture_id,record_mode:data.record_mode,
@@ -85,7 +87,8 @@ const DAY3_CUSTOMER_BRIDGE_SOURCE = String.raw`(()=>{
         identity_source:data.identity_source||'authoritative_galvicare_session'
       });
     })();
-    try{return await canonicalPromise;}catch(error){canonicalPromise=null;throw error;}
+    canonicalPromise=pending;
+    try{return await pending;}catch(error){if(canonicalPromise===pending)canonicalPromise=null;throw error;}
   }
 
   async function ensureCanonicalDay2(ref){

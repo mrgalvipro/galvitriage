@@ -74,3 +74,34 @@ test('H19 browser acknowledges physician-authored plan and submits one idempoten
   assert.ok(build.includes('GalviCare Day 5 customer Treatment Plan acknowledgement v1'));
   assert.ok(build.includes('without browser score/Acuity/BMR/OpenAI authority'));
 });
+
+test('canonical browser bootstrap shares requests only within the current GalviCare session', async () => {
+  const { default: bridge } = await import('../day3-governed-ai-customer-bridge.mjs');
+  const { runInNewContext } = await import('node:vm');
+  let sessionId = 'synthetic-a';
+  const calls = [];
+  const window = {
+    getStoredSessionId: () => sessionId,
+    getCachedGalviScoreResult: () => ({ galviscore_score: 53, category_scores: {} })
+  };
+  runInNewContext(bridge, {
+    window,
+    document: { readyState: 'loading', addEventListener() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    crypto: { randomUUID: () => 'qa-correlation' },
+    fetch: async (_url, { headers }) => {
+      const sid = headers['X-Galvi-Day3-Session'];
+      calls.push(sid);
+      return { ok: true, json: async () => ({
+        data: { context_id: sid, principal_id: 'principal', bmr_id: 'record', canonical_score: 53 }
+      }) };
+    }
+  });
+  const recover = window.GalviCareDay3GovernedAI.ensureCanonicalContext;
+  const [first, duplicate] = await Promise.all([recover(), recover()]);
+  assert.equal(first.context_id, 'synthetic-a');
+  assert.equal(duplicate, first);
+  sessionId = 'synthetic-b';
+  assert.equal((await recover()).context_id, 'synthetic-b');
+  assert.deepEqual(calls, ['synthetic-a', 'synthetic-b']);
+});

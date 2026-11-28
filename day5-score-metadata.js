@@ -21,7 +21,7 @@
   const session=()=>typeof window.getStoredSessionId==='function'
     ?text(window.getStoredSessionId())
     :text(localStorage.getItem('galvicare_session_id')||localStorage.getItem('galvishot_session_id'));
-  let inFlight=null,cached=null,retry=null,retryCount=0,lastFingerprint='';
+  let inFlight=null,cached=null,retry=null,retryCount=0,lastFingerprint='',missingContextSession='',cacheSession='';
 
   function visible(node){
     if(!node||!node.isConnected)return false;
@@ -82,12 +82,27 @@
 
   function schedule(){if(retry||retryCount>=6)return;retryCount++;retry=setTimeout(()=>{retry=null;refresh(true).catch(()=>{})},1200);}
   async function refresh(force=false){
-    if(!scoreVisible())return null;
+    const sid=session();
+    if(cacheSession!==sid){cacheSession=sid;cached=null;}
+    if(!scoreVisible()||!sid||missingContextSession===sid)return null;
     if(inFlight)return inFlight;
     if(cached&&!force){render(cached);return cached;}
-    inFlight=api();
-    try{const data=await inFlight;cached=data;retryCount=0;render(data);return data;}
-    catch(error){if(error?.status===404||error?.status===409)schedule();else console.warn(SIGNATURE,error?.code||'',error?.message||error);throw error;}
+    inFlight=(async()=>{
+      try{return await api();}
+      catch(error){
+        if(error.code!=='GV_DAY5_CANONICAL_CONTEXT_MISSING')throw error;
+        try{
+          await window.GalviCareDay3GovernedAI.ensureCanonicalContext();
+          if(session()!==sid)return null;
+          return await api();
+        }catch(recoveryError){
+          missingContextSession=sid;
+          throw recoveryError;
+        }
+      }
+    })();
+    try{const data=await inFlight;if(!data||session()!==sid)return null;cached=data;retryCount=0;render(data);return data;}
+    catch(error){if(missingContextSession!==sid&&(error?.status===404||error?.status===409))schedule();else console.warn(SIGNATURE,error?.code||'',error?.message||error);throw error;}
     finally{inFlight=null;}
   }
 

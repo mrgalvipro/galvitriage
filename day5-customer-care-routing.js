@@ -76,16 +76,30 @@ function render(r){if(followupActive())return;installStyle();const fp=routeFinge
 /* P0-01 readiness recovery: canonical bootstrap may finish after the visible GalviScore
  * surface. Keep retrying fail-closed 404/409 readiness responses with bounded backoff;
  * never convert them into browser-owned state or a terminal retry exhaustion. */
+let missingIdentitySession='',cacheSession='';
 function scheduleRetry(){if(followupActive()||retryTimer||!resultReady())return;retryCount++;const delay=Math.min(10000,750*Math.pow(2,Math.min(retryCount-1,4)));retryTimer=setTimeout(()=>{retryTimer=null;if(followupActive()){cached=null;return}refresh(true).catch(()=>{})},delay)}
 function refreshCanonicalScoreMetadata(){try{const pending=window.GalviCareDay5ScoreMetadata?.refresh?.(true);if(pending?.catch)pending.catch(()=>{})}catch{}}
 function settleUi(){return new Promise(resolve=>{const raf=window.requestAnimationFrame||((callback)=>setTimeout(callback,16));raf(()=>raf(resolve))})}
-async function refresh(force=false){if(followupActive()){cached=null;return null}if(inFlight)return inFlight;if(cached&&!force){render(cached);return cached}inFlight=(async()=>{await settleUi();if(followupActive()||!resultReady()){cached=null;return null}const route=await api('explain_route');if(followupActive()){cached=null;return null}cached=route;retryCount=0;refreshCanonicalScoreMetadata();lastStageKey=visibleStageKey();render(route);return route})();try{return await inFlight}catch(e){if(!followupActive()&&(e?.code==='GV_DAY5_CARE_ROUTE_NOT_READY'||e?.status===404||e?.status===409))scheduleRetry();else if(!followupActive())console.warn(SIGNATURE,e?.code||'',e?.message||e);throw e}finally{inFlight=null}}
+async function refresh(force=false){const sid=session();if(cacheSession!==sid){cacheSession=sid;cached=null;}if(!sid||missingIdentitySession===sid)return null;if(followupActive()){cached=null;return null}if(inFlight)return inFlight;if(cached&&!force){render(cached);return cached}inFlight=(async()=>{await settleUi();if(followupActive()||!resultReady()){cached=null;return null}let route;
+try{route=await api('explain_route')}
+catch(error){
+  if(error.code!=='GV_DAY5_CANONICAL_IDENTITY_MISSING')throw error;
+  try{
+    await window.GalviCareDay3GovernedAI.ensureCanonicalContext();
+    if(session()!==sid)return null;
+    route=await api('explain_route');
+  }catch(recoveryError){
+    missingIdentitySession=sid;
+    throw recoveryError;
+  }
+}
+if(session()!==sid||followupActive()){cached=null;return null}cached=route;retryCount=0;refreshCanonicalScoreMetadata();lastStageKey=visibleStageKey();render(route);return route})();try{return await inFlight}catch(e){if(missingIdentitySession!==sid&&!followupActive()&&(e?.code==='GV_DAY5_CARE_ROUTE_NOT_READY'||e?.status===404||e?.status===409))scheduleRetry();else if(!followupActive())console.warn(SIGNATURE,e?.code||'',e?.message||e);throw e}finally{inFlight=null}}
 function queueStageRefresh(force=false){
   if(followupActive()){cached=null;return}
   const key=visibleStageKey();
   if(!key)return;
   if(key!==lastStageKey){lastStageKey=key;cached=null;retryCount=0}
-  if(cached&&!force){render(cached);return}
+  if(cacheSession===session()&&cached&&!force){render(cached);return}
   if(refreshQueued)return;
   refreshQueued=true;
   queueMicrotask(()=>{refreshQueued=false;refresh(force).catch(()=>{})});
