@@ -105,19 +105,24 @@ function queueStageRefresh(force=false){
   queueMicrotask(()=>{refreshQueued=false;refresh(force).catch(()=>{})});
 }
 async function openGalviClinicHandoff(event){
-            const requestClinic=window.GalviChartDay4?.requestClinic;
-      if(!requestClinic)return;
-      const button=event.target.closest('#book-galviclinic,#galvipath-book-galviclinic');
+      const button=event.target.closest('#book-galviclinic,#galvipath-book-galviclinic,#galvichart-book-galviclinic');
       if(!button)return;
       event.preventDefault();
       event.stopPropagation();
       if(typeof window.fireGalviEvent==='function'){try{window.fireGalviEvent('clinic_booking_clicked',{product:'galviclinic',session_id:session(),stage:'GalviClinic Handoff'});}catch{}}
-      const target=byId(button.id==='galvipath-book-galviclinic'?'galvipath-error':'galvishot-result-error');
+      const statusByButton={
+        'book-galviclinic':'galvishot-result-error',
+        'galvipath-book-galviclinic':'galvipath-error',
+        'galvichart-book-galviclinic':'galvichart-clinic-booking-status'
+      };
+      const target=byId(statusByButton[button.id]);
       button.disabled=true;
       const booking=window.open('about:blank','_blank');
       if(booking)booking.opener=null;
       try{
-        const request=await requestClinic();
+        const chart=window.GalviChartDay4;
+        if(!chart?.requestClinic)throw new Error('GalviClinic is still loading. Please retry.');
+        const request=await chart.requestClinic();
         const url=new URL(request.booking_url);
         if(url.protocol!=='https:')throw new Error('The booking link is unavailable.');
         if(target){
@@ -150,7 +155,7 @@ function install(){
   for(const event of ['online','focus'])window.addEventListener(event,()=>queueStageRefresh(false));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)queueStageRefresh(false)});
   if(resultReady())queueStageRefresh(false);
-  window.GalviCareDay5Routing=Object.freeze({refresh,getRoute:()=>refresh(true),explain:()=>api('explain_route'),supportive:()=>api('supportive_explanation'),reminder:()=>api('reminder'),requestEvidence:()=>api('request_evidence'),clinicPrep:()=>api('clinic_prep'),conversation:message=>api('care_conversation',message),testBoundary:()=>api('change_score'),lastGuide:()=>lastGuideResult,applyPathEvidenceGuidance,stageForHost,trademarkTree,signature:SIGNATURE});console.info(SIGNATURE,'active')
+  window.GalviCareDay5Routing=Object.freeze({refresh,getRoute:()=>refresh(true),explain:()=>api('explain_route'),supportive:()=>api('supportive_explanation'),reminder:()=>api('reminder'),requestEvidence:()=>api('request_evidence'),clinicPrep:()=>api('clinic_prep'),conversation:message=>api('care_conversation',message),clinicHandoffEnabled:true,testBoundary:()=>api('change_score'),lastGuide:()=>lastGuideResult,applyPathEvidenceGuidance,stageForHost,trademarkTree,signature:SIGNATURE});console.info(SIGNATURE,'active')
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

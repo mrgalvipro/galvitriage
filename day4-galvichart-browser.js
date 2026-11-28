@@ -238,7 +238,17 @@
 
     const clinic=section(grid,'GalviClinic'),gc=sections.galviclinic||{};
     kv(clinic,'Status',gc.status);
-    if(gc.booking_url){
+    if(gc.booking_url&&window.GalviCareDay5Routing?.clinicHandoffEnabled){
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='cta-link';
+      button.id='galvichart-book-galviclinic';
+      button.textContent='Book GalviClinic™';
+      const status=document.createElement('p');
+      status.id='galvichart-clinic-booking-status';
+      status.setAttribute('role','status');
+      clinic.append(button,status);
+    }else if(gc.booking_url){
       const a=document.createElement('a');a.href=gc.booking_url;a.target='_blank';a.rel='noopener';a.className='cta-link';a.textContent='Book GalviClinic™';clinic.appendChild(a);
     }
 
