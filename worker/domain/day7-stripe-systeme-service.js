@@ -92,6 +92,9 @@ export async function createStripeTreatmentOrder(env,ctx,request,key,input={}){
   if(!physician||!ack)throw new GVError('GV_TREATMENT_PLAN_REQUIRED','Business Physician Treatment Plan and customer acknowledgement are required before enrollment.',409);
   const serviceCode=physicianServiceCode(physician),item=itemFor(serviceCode),existing=await latestOrder(env.DB,session.context_id);
   if(existing&&!['canceled','refunded'].includes(existing.status))return{order:normalizeOrder(existing),checkout_url:existing.stripe_checkout_url||null,idempotent_replay:true};
+  if (env.DAY7_SPUR_CHECKOUT_ENABLED !== 'true') {
+    throw new GVError('GV_SPUR_CHECKOUT_DEFERRED', 'Prescribed Sprint checkout is outside the GalviCare 1.0 launch scope.', 409);
+  }
   const account=await first(env.DB,"SELECT account_id FROM gv1_customer_accounts WHERE principal_id=? AND status='active' LIMIT 1",session.founder_id);
   if(!account)throw new GVError('GV_RETURN_ACCOUNT_REQUIRED','Create your GalviCare return password before leaving for the prescribed program.',409,{next_action:'setup_return_credentials'});
   const priceEnv=priceEnvFor(serviceCode),priceId=priceEnv?clean(env[priceEnv]):'',systemeApiKey=clean(env.SYSTEME_API_KEY),required=arr(item.completion),courseConfig=requiredCourseConfig(env,required),missing=courseConfig.filter(x=>!x.setting||!x.course_id);

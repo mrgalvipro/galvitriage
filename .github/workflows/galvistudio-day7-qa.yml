@@ -187,28 +187,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          SYSTEME_WEBHOOK_TOKEN: ${{ secrets.SYSTEME_WEBHOOK_TOKEN }}
-          SYSTEME_API_KEY: ${{ secrets.SYSTEME_API_KEY }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_TREATMENT_WEBHOOK_SECRET: ${{ secrets.STRIPE_TREATMENT_WEBHOOK_SECRET }}
-          SYSTEME_FOUNDER_READINESS_COURSE_ID: ${{ secrets.SYSTEME_FOUNDER_READINESS_COURSE_ID }}
-          STRIPE_FOUNDER_READINESS_PRICE_ID: ${{ secrets.STRIPE_FOUNDER_READINESS_PRICE_ID }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           set -euo pipefail
-          test -n "${SYSTEME_WEBHOOK_TOKEN:-}"
-          test -n "${SYSTEME_API_KEY:-}"
           test -n "${STRIPE_SECRET_KEY:-}"
           test -n "${STRIPE_TREATMENT_WEBHOOK_SECRET:-}"
-          test -n "${SYSTEME_FOUNDER_READINESS_COURSE_ID:-}"
-          test -n "${STRIPE_FOUNDER_READINESS_PRICE_ID:-}"
           case "$STRIPE_SECRET_KEY" in sk_test_*) ;; *) echo 'STOP: QA treatment Stripe secret must be TEST mode'; exit 71;; esac
-          printf '%s' "$SYSTEME_WEBHOOK_TOKEN" | npx --yes wrangler@4.120.0 secret put SYSTEME_WEBHOOK_TOKEN --config wrangler.day7.json
-          printf '%s' "$SYSTEME_API_KEY" | npx --yes wrangler@4.120.0 secret put SYSTEME_API_KEY --config wrangler.day7.json
           printf '%s' "$STRIPE_SECRET_KEY" | npx --yes wrangler@4.120.0 secret put STRIPE_SECRET_KEY --config wrangler.day7.json
           printf '%s' "$STRIPE_TREATMENT_WEBHOOK_SECRET" | npx --yes wrangler@4.120.0 secret put STRIPE_TREATMENT_WEBHOOK_SECRET --config wrangler.day7.json
-          printf '%s' "$SYSTEME_FOUNDER_READINESS_COURSE_ID" | npx --yes wrangler@4.120.0 secret put SYSTEME_FOUNDER_READINESS_COURSE_ID --config wrangler.day7.json
-          printf '%s' "$STRIPE_FOUNDER_READINESS_PRICE_ID" | npx --yes wrangler@4.120.0 secret put STRIPE_FOUNDER_READINESS_PRICE_ID --config wrangler.day7.json
           if [ -n "${OPENAI_API_KEY:-}" ]; then printf '%s' "$OPENAI_API_KEY" | npx --yes wrangler@4.120.0 secret put OPENAI_API_KEY --config wrangler.day7.json; fi
           npx --yes wrangler@4.120.0 deploy --config wrangler.day7.json --var COMMIT_SHA:$GITHUB_SHA | tee day7-worker-deploy.txt
           sleep 12
@@ -265,7 +253,7 @@ jobs:
           echo '- Work ref pushed: NO' >> "$GITHUB_STEP_SUMMARY"
           echo '- Canonical QA D1 reused: YES' >> "$GITHUB_STEP_SUMMARY"
           echo '- D7A1/D7A2/D7A3 preserved; D7A4 GalviVault multi-Sprint fulfillment ledger is additive: YES' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Stripe TEST is payment authority; Worker-to-Systeme Public API is enrollment; Systeme completion returns to GalviVault: YES' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Stripe TEST remains payment authority. New SPUR checkout and Systeme.io provisioning are deferred.' >> "$GITHUB_STEP_SUMMARY"
           echo '- GalviVault remains Treatment Plan orchestrator: YES' >> "$GITHUB_STEP_SUMMARY"
           echo '- FounderShot AI is proposal-only; Business Physician governs lifecycle transition: YES' >> "$GITHUB_STEP_SUMMARY"
           echo '- Production/main modified: NO' >> "$GITHUB_STEP_SUMMARY"

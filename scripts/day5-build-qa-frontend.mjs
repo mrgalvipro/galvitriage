@@ -49,7 +49,7 @@ const ADAPTERS=[
     source:'day7-commercial-browser.js',
     signature:'GalviCare Day 7 Stripe-authoritative commercial return v2',
     required:[
-      '/api/v1/day7/prefounder/account/setup','/api/v1/day7/prefounder/treatment-order',
+      '/api/v1/day7/prefounder/account/setup','Your GalviClinic assessment is complete','Save Return Access',
       '/api/v1/day7/prefounder/commercial-state','/api/v1/day7/prefounder/systeme-enrollment/retry',
       '/api/v1/day7/prefounder/treatment-completion-confirmation','Stripe TEST Checkout',
       'browser return alone does not authorize treatment','Systeme.io treatment enrollment active',

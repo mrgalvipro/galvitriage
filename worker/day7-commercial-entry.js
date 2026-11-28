@@ -43,9 +43,10 @@ async function enrichProjection(request,env,executionContext,path){
   const downstream=await day7CustomerWorker.fetch(request,env,executionContext);if(!downstream.ok)return downstream;
   const body=await downstream.clone().json().catch(()=>null);if(!body?.success)return downstream;
   const contextId=new URL(request.url).searchParams.get('context_id');const commercial=await state(request,env,contextId);
+  const assessmentOnly = commercial && !commercial.order && env.DAY7_SPUR_CHECKOUT_ENABLED !== 'true';
   const founder_snapshot=commercial?.founder_snapshot||body.data?.founder_snapshot||null;
   const data={...body.data,commercial,founder_snapshot};
-  if(body.data?.events?.some(e=>e.event_type==='customer_acknowledged')&&commercial?.next_action)data.next_step=`commercial:${commercial.next_action}`;
+  if(body.data?.events?.some(e=>e.event_type==='customer_acknowledged')&&commercial?.next_action)data.next_step=assessmentOnly ? 'assessment_complete' : `commercial:${commercial.next_action}`;
   return new Response(JSON.stringify({...body,data}),{status:downstream.status,headers:downstream.headers});
 }
 

@@ -50,3 +50,35 @@ test('FounderShot is evidence-bound, visible for principal/BMR contexts, and lif
 test('Day 7 QA config reuses exact QA Worker and canonical QA D1 with D7A4 additive wrapper',()=>{const w=JSON.parse(read('wrangler.day7.json')),db=w.d1_databases?.[0];assert.equal(w.name,'galvivault-p0-day1-qa');assert.equal(w.main,'worker/day7-commercial-entry.js');assert.equal(w.vars?.ENVIRONMENT,'qa');assert.equal(w.vars?.MIN_SCHEMA_VERSION,'D7A1');assert.equal(w.vars?.DAY7_BUSINESS_HEALTH_MEMBERSHIP,'server_governed_beta_v1');assert.equal(w.vars?.DAY7_CUSTOMER_ACCESS,'business_physician_queue_only_v1');assert.equal(w.vars?.DAY7_COMMERCIAL_SCHEMA,'D7A4');assert.equal(w.vars?.DAY7_COMMERCIAL_PAYMENT_AUTHORITY,'stripe_test_v1');assert.equal(w.vars?.DAY7_TREATMENT_FULFILLMENT_AUTHORITY,'systeme_public_api_v1');assert.equal(w.vars?.DAY7_TREATMENT_PLAN_ORCHESTRATOR,'galvivault_multi_sprint_v1');assert.equal(w.vars?.DAY7_COMMERCIAL_RETURN,'stripe_payment_systeme_completion_v3');assert.equal(w.vars?.DAY7_FOUNDER_SHOT,'governed_founder_mri_v1');assert.equal(db?.binding,'DB');assert.equal(db?.database_name,'galvivault-0-5-qa');assert.equal(db?.database_id,'cdf9042b-ab09-498a-ac66-010b6cce47d4');});
 
 test('Human E2E and release evidence remain fail-closed rather than auto-passed',()=>{const runbook=read('release-evidence/day7/day7-human-e2e-runbook.md');for(const id of req.human_e2e.map(x=>x.id))assert.match(runbook,new RegExp(id));for(const id of req.golden_cases.map(x=>`Golden ${x.id}`))assert.match(runbook,new RegExp(id));assert.match(runbook,/manual_repair=NO/);assert.match(runbook,/Do not promote `main`/i);});
+
+
+test('Revised launch declines a new SPUR order and preserves authenticated existing order replay', async () => {
+  const { createStripeTreatmentOrder } = await import('../worker/domain/day7-stripe-systeme-service.js');
+  const request = new Request('https://qa.example.test', {
+    headers: { 'X-Galvi-Day3-Session': 'synthetic-customer-session' }
+  });
+  let existingOrder = null;
+  const env = {
+    DB: {
+      prepare(sql) {
+        const rows = [
+          ['FROM gv1_prefounder_sessions', { context_id: 'ctx', founder_id: 'founder', lifecycle_state: 'pre_founder', record_mode: 'principal_only' }],
+          ["event_type='physician_plan'", { event_id: 'plan', payload_json: '{"intervention_code":"founder_readiness_sprint"}' }],
+          ["event_type='customer_acknowledged'", { event_id: 'ack' }],
+          ['FROM gv1_commercial_care_orders', existingOrder]
+        ];
+        const match = rows.find(([clause]) => sql.includes(clause));
+        assert.ok(match, 'New SPUR checkout must stop before checking payment or enrollment configuration');
+        return { bind: () => ({ first: async () => match[1] }) };
+      }
+    }
+  };
+  const checkout = (contextId) => createStripeTreatmentOrder(env, {}, request, 'order-key', { context_id: contextId });
+  await assert.rejects(checkout('other-context'), { code: 'GV_AUTH_FORBIDDEN' });
+  await assert.rejects(checkout('ctx'), { code: 'GV_SPUR_CHECKOUT_DEFERRED' });
+
+  existingOrder = { order_id: 'existing', status: 'paid', payment_status: 'paid' };
+  const replay = await checkout('ctx');
+  assert.equal(replay.idempotent_replay, true);
+  assert.equal(replay.order.order_id, 'existing');
+});
