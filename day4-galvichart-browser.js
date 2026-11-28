@@ -377,6 +377,12 @@
       open:openChart,
       read:()=>readCurrentChart({render:false}),
       command:submitCommand,
+      async requestClinic(){
+        await context();
+        const key='day4-clinic-'+crypto.randomUUID();
+        const response=await api('/api/v1/day4/chart/command',{body:{command:'schedule_galviclinic'},key});
+        return response.data;
+      },
       checkIn,
       secureReturn:()=>secureReturnState?Object.freeze({...secureReturnState}):null,
       returnUrl:()=>returnTokenFromLocation()?location.href:'',

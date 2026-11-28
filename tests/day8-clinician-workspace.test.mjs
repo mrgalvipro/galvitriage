@@ -23,3 +23,52 @@ test('QA config is isolated and no Zero Trust prerequisite remains',()=>{const w
 test('H11/H12 clinician decision and recommendation controls remain contained within the viewport',()=>{const s=read('clinician-portal/styles.css');for(const marker of ['*{box-sizing:border-box}','html,body{max-width:100%;overflow-x:hidden}','input,textarea,select{width:100%;max-width:100%;min-width:0}','overflow-wrap:anywhere','form.action{','overflow:hidden'])assert.ok(s.includes(marker),marker);});
 
 test('H12 legacy BMR recommendation write can establish one canonical GalviClinic active-care session without read-side identity creation',()=>{const s=read('worker/day8-entry.js');for(const marker of ['ensureActiveCareSession','galviclinic_day5_continuity','gv1_founder_venture_roles','INSERT OR IGNORE INTO gv1_assessment_sessions','galviclinic_active_care_session_started','day5_active_care_session_bridge','UPDATE gv1_business_medical_records SET current_session_id='])assert.ok(s.includes(marker),marker);assert.match(s,/request\.method==='POST'.*path==='\/api\/v1\/recommendations'.*path==='\/api\/v1\/treatment-plans'/s);const bridge=s.slice(s.indexOf('async function ensureActiveCareSession'),s.indexOf('async function preflightTreatmentPlanFk'));assert.doesNotMatch(bridge,/INSERT[^\n]+gv1_business_medical_records|INSERT[^\n]+gv1_founders|INSERT[^\n]+gv1_ventures/);});
+test('Clinic queue discovers a booked operating record, deduplicates it and preserves Pre-Founder review',async()=>{
+  const { DatabaseSync }=await import('node:sqlite');
+  const { handleOperatorWorkspace }=await import('../worker/routes/operator-workspace.js');
+  const db=new DatabaseSync(':memory:');
+  try{
+    db.exec(`
+      CREATE TABLE gv1_principal_contexts(context_id,founder_id,lifecycle_state,record_mode,created_at,updated_at,venture_id,bmr_id,status);
+      CREATE TABLE gv1_founders(founder_id,first_name,last_name,email);
+      CREATE TABLE gv1_prefounder_care_events(context_id,event_type,event_id,payload_json,created_at);
+      CREATE TABLE gv1_day2_intake_results(result_id,context_id,result_type,payload_json,record_version,created_at);
+      CREATE TABLE gv1_audit_log(audit_id,entity_type,entity_id,operation,actor_type,source,reason_code,safe_change_json,correlation_id,environment,occurred_at,created_at);
+      CREATE TABLE gv1_business_medical_records(bmr_id,venture_id,status);
+      CREATE TABLE gv1_ventures(venture_id,venture_name);
+      CREATE TABLE gv1_treatment_plans(bmr_id,status,created_at);
+      INSERT INTO gv1_founders VALUES ('founder','QA','Founder','qa@example.test');
+      INSERT INTO gv1_ventures VALUES ('venture','QA Venture');
+      INSERT INTO gv1_business_medical_records VALUES ('bmr','venture','open');
+      INSERT INTO gv1_principal_contexts VALUES
+        ('smb','founder','operating_founder','venture_linked','2026-01-01','2026-01-01','venture','bmr','active'),
+        ('idea','founder','pre_founder','principal_only','2026-01-01','2026-01-01',NULL,NULL,'active');
+      INSERT INTO gv1_prefounder_care_events VALUES ('idea','clinic_booking_requested','pref','{}','2026-01-03');
+      INSERT INTO gv1_audit_log VALUES
+        ('a','galvichart','smb','append','customer','galvicare-1.0-day4','schedule_galviclinic','{}','c','qa','2026-01-01','2026-01-01'),
+        ('b','galvichart','smb','append','customer','galvicare-1.0-day4','schedule_galviclinic','{}','c','qa','2026-01-02','2026-01-02');
+    `);
+    const env={DB:{prepare(sql){const stmt=db.prepare(sql);return {bind:(...values)=>({
+      all:async()=>({results:stmt.all(...values)}),first:async()=>stmt.get(...values),run:async()=>stmt.run(...values)
+    })}}}};
+    const ctx={environment:'qa',correlation:'qa',origin:'',allowedOrigins:[]};
+    const identity={role:'business_physician',operator_id:'physician-a'};
+    const call=async(path,options,actor=identity)=>(await handleOperatorWorkspace(
+      new Request('https://qa.example.test'+path,options),env,ctx,path,actor
+    )).json();
+    const queue='/api/v1/operator/clinic-queue';
+    let response=await call(queue);
+    assert.deepEqual(response.data.items.map(x=>x.context_id),['smb','idea']);
+    assert.equal(response.data.items[0].bmr_id,'bmr');
+    db.exec("INSERT INTO gv1_treatment_plans VALUES ('bmr','active','2026-01-04')");
+    response=await call(queue);
+    assert.deepEqual(response.data.items.map(x=>x.context_id),['idea']);
+    const recent='/api/v1/operator/recent-clinic-records';
+    const visit={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'bmr',id:'bmr'})};
+    await call(recent,visit);
+    await call(recent,visit);
+    assert.deepEqual((await call(recent)).data.items,[{kind:'bmr',id:'bmr',label:'QA Venture'}]);
+    assert.deepEqual((await call(recent,undefined,{...identity,operator_id:'physician-b'})).data.items,[]);
+    await assert.rejects(call(recent,undefined,{...identity,role:'clinician'}),{code:'GV_AUTH_FORBIDDEN'});
+  }finally{db.close();}
+});

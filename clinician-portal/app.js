@@ -16,10 +16,10 @@ async function putKey(id,key){const d=await db();await new Promise((resolve,reje
 async function getKey(id){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction('keys').objectStore('keys').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function createDeviceKey(){const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);const public_jwk=await crypto.subtle.exportKey('jwk',pair.publicKey);const pkcs8=await crypto.subtle.exportKey('pkcs8',pair.privateKey);const privateKey=await crypto.subtle.importKey('pkcs8',pkcs8,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);return {public_jwk,privateKey}}
 
-function clear(){chart=null;selected=null;$('#workspace').hidden=true;$('#chart').hidden=true;$('#results').replaceChildren();$('#logout').hidden=true;}
+function clear(){window.operator=null;$('#recentClinicRecords')?.replaceChildren();chart=null;selected=null;$('#workspace').hidden=true;$('#chart').hidden=true;$('#results').replaceChildren();$('#logout').hidden=true;}
 function showAuth(message){clear();$('#status').textContent=message;$('#authForms').hidden=false;}
 async function load(){
-  try{const me=await api('/api/v1/operator/me');$('#status').textContent=`Signed in: ${me.display_name} (${me.role})`;$('#authForms').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false;window.operator=me;}
+  try{const me=await api('/api/v1/operator/me');$('#status').textContent=`Signed in: ${me.display_name} (${me.role})`;$('#authForms').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false;window.operator=me;renderRecentClinicRecords();}
   catch(e){showAuth(e.status===401?'Secure clinician sign-in is required.':e.message);}
 }
 
@@ -30,13 +30,54 @@ $('#login').addEventListener('submit',async e=>{e.preventDefault();const f=e.cur
 $('#search').addEventListener('submit',async e=>{e.preventDefault();try{const d=await api(`/api/v1/operator/founders?query=${encodeURIComponent($('#query').value)}&limit=25`);$('#results').innerHTML=d.items.map(x=>`<button class="card result" data-bmr="${x.bmr_id}">${x.first_name||''} ${x.last_name||''} — ${x.venture_name} — ${x.bmr_status} v${x.record_version}</button>`).join('');}catch(e){if(e.status===401)return load();$('#results').textContent=e.message;}});
 $('#results').addEventListener('click',e=>{const b=e.target.closest('[data-bmr]');if(b)openChart(b.dataset.bmr)});
 async function openChart(id){
+  const operator=window.operator;
   selected=id;$('#panel').textContent='Loading…';
   try{
-    chart=await api(`/api/v1/operator/business-medical-records/${encodeURIComponent(id)}/chart`);
-    try{chart.active_care=await api(`/api/v1/business-medical-records/${encodeURIComponent(id)}/clinic-brief`)}catch(error){chart.active_care_error={message:error.message,code:error.code||null}}
+    const opened=await api(`/api/v1/operator/business-medical-records/${encodeURIComponent(id)}/chart`);
+    try{opened.active_care=await api(`/api/v1/business-medical-records/${encodeURIComponent(id)}/clinic-brief`)}catch(error){opened.active_care_error={message:error.message,code:error.code||null}}
+    if(selected!==id||window.operator!==operator)return;
+    chart=opened;
   }catch(e){if(e.status===401)return load();throw e}
-  if(selected!==id)return;$('#chart').hidden=false;$('#chartTitle').textContent=`${chart.identity.founder.first_name||''} ${chart.identity.founder.last_name||''} — ${chart.identity.venture.venture_name}`;$('#tabs').innerHTML=tabs.map((t,i)=>`<button data-tab="${i}">${t}</button>`).join('');render(0)
+  if(selected!==id||window.operator!==operator)return;$('#chart').hidden=false;$('#chartTitle').textContent=`${chart.identity.founder.first_name||''} ${chart.identity.founder.last_name||''} — ${chart.identity.venture.venture_name}`;$('#tabs').innerHTML=tabs.map((t,i)=>`<button data-tab="${i}">${t}</button>`).join('');render(0);rememberClinicRecord('bmr',id);
 }
+async function rememberClinicRecord(kind,id){
+  if(window.operator?.role!=='business_physician'||!id)return;
+  try{
+    await api('/api/v1/operator/recent-clinic-records',{method:'POST',body:JSON.stringify({kind,id})});
+    await renderRecentClinicRecords();
+  }catch(error){console.warn('Could not save recent GalviVault record',error.code||error.status);}
+}
+async function renderRecentClinicRecords(){
+  const host=$('#recentClinicRecords'),operator=window.operator;
+  if(!host||operator?.role!=='business_physician')return;
+  try{
+    const {items}=await api('/api/v1/operator/recent-clinic-records');
+    if(window.operator!==operator)return;
+    host.replaceChildren();
+    if(!items.length){host.textContent='Recently opened GalviVault records will appear here.';return;}
+    for(const row of items){
+      const button=document.createElement('button');
+      button.type='button';button.className='card result';button.textContent=row.label;
+      button.addEventListener('click',()=>openClinicRecord(row.kind,row.id,host));
+      host.append(button);
+    }
+  }catch(error){if(window.operator===operator)host.textContent=error.message;}
+}
+async function openClinicRecord(kind,id,feedback){
+  if(!window.operator)return;
+  try{
+    if(kind==='principal')await window.GalviClinicPreFounder.openCase(id);
+    else{
+      $('#openGalviVault')?.click();
+      await openChart(id);
+    }
+  }catch(error){
+    const message=document.createElement('p');
+    message.setAttribute('role','alert');message.textContent=error.message;
+    (feedback||$('#results')).append(message);
+  }
+}
+window.GalviClinicWorkspace=Object.freeze({openRecord:openClinicRecord,rememberRecord:rememberClinicRecord});
 $('#tabs').addEventListener('click',e=>{if(e.target.dataset.tab)render(Number(e.target.dataset.tab))});
 function esc(x){return String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 const arr=v=>Array.isArray(v)?v:[];

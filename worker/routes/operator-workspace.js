@@ -1,4 +1,4 @@
-import { GVError, clean, success, hash, newId, now } from '../day5-common.js';
+import { GVError, clean, success, hash, newId, now, jsonBody } from '../day5-common.js';
 import { getReasoning } from '../domain/reasoning-service.js';
 import { getCare, createLearningCandidate } from '../domain/care-service.js';
 import { getDay5Timeline } from '../domain/day5-timeline-service.js';
@@ -104,6 +104,40 @@ async function recordPreFounderPhysicianPlan(env,ctx,identity,request,contextId)
 export async function handleOperatorWorkspace(request,env,ctx,path,identity){
   if(request.method==='GET'&&path==='/api/v1/operator/me')
     return success(ctx,{operator_id:identity.operator_id,display_name:identity.display_name,role:identity.role,environment:ctx.environment,expires_at:new Date(identity.exp*1000).toISOString()});
+  if(path==='/api/v1/operator/recent-clinic-records'&&['GET','POST'].includes(request.method)){
+    if(identity.role!=='business_physician')throw new GVError('GV_AUTH_FORBIDDEN','Business Physician authorization is required.',403);
+    const owner=await hash('clinic-recent-operator',identity.operator_id);
+    if(request.method==='POST'){
+      const {kind,id}=await jsonBody(request);
+      if(!['bmr','principal'].includes(kind)||typeof id!=='string'||!id||id.length>160)
+        throw new GVError('GV_REQ_SCHEMA','A valid record reference is required.',422);
+      const record=kind==='bmr'
+        ? await first(env.DB,"SELECT bmr_id FROM gv1_business_medical_records WHERE bmr_id=?",id)
+        : await first(env.DB,"SELECT context_id FROM gv1_principal_contexts WHERE context_id=? AND record_mode='principal_only' AND bmr_id IS NULL",id);
+      if(!record)throw new GVError('GV_NOT_FOUND','GalviVault record was not found.',404);
+      const ts=new Date().toISOString();
+      await env.DB.prepare(`INSERT INTO gv1_audit_log(audit_id,entity_type,entity_id,operation,actor_type,source,reason_code,safe_change_json,correlation_id,environment,occurred_at,created_at)
+        VALUES(?,'clinic_recent_record',?,'append','business_physician','galviclinic','record_opened',?,?,?,?,?)`)
+        .bind(newId('aud'),owner,JSON.stringify({kind,id}),ctx.correlation,ctx.environment,ts,ts).run();
+      return success(ctx,{recorded:true});
+    }
+    const rows=await all(env.DB,`WITH recent AS (
+      SELECT json_extract(safe_change_json,'$.kind') AS kind,json_extract(safe_change_json,'$.id') AS id,
+        MAX(occurred_at) AS opened_at
+      FROM gv1_audit_log WHERE entity_type='clinic_recent_record' AND entity_id=? AND environment=?
+      GROUP BY 1,2
+    )
+    SELECT r.kind,r.id,r.opened_at,v.venture_name,f.first_name,f.last_name
+    FROM recent r
+    LEFT JOIN gv1_business_medical_records b ON r.kind='bmr' AND b.bmr_id=r.id
+    LEFT JOIN gv1_ventures v ON v.venture_id=b.venture_id
+    LEFT JOIN gv1_principal_contexts c ON r.kind='principal' AND c.context_id=r.id AND c.record_mode='principal_only' AND c.bmr_id IS NULL
+    LEFT JOIN gv1_founders f ON f.founder_id=c.founder_id
+    WHERE b.bmr_id IS NOT NULL OR c.context_id IS NOT NULL
+    ORDER BY r.opened_at DESC,r.id LIMIT 8`,owner,ctx.environment);
+    return success(ctx,{items:rows.map(row=>({kind:row.kind,id:row.id,
+      label:row.venture_name||text(`${row.first_name||''} ${row.last_name||''}`)||'GalviVault record'}))});
+  }
   if(request.method==='GET'&&path==='/api/v1/operator/clinic-queue'){
     const u=new URL(request.url),raw=Number(u.searchParams.get('limit')||25),limit=Number.isInteger(raw)&&raw>0?Math.min(raw,50):25;
     const rows=await all(env.DB,`SELECT c.context_id,c.founder_id,c.lifecycle_state,c.record_mode,c.created_at,c.updated_at,
@@ -116,8 +150,41 @@ export async function handleOperatorWorkspace(request,env,ctx,path,identity){
       LEFT JOIN gv1_day2_intake_results score ON score.result_id=(SELECT s.result_id FROM gv1_day2_intake_results s WHERE s.context_id=c.context_id AND s.result_type='score' ORDER BY s.record_version DESC,s.created_at DESC LIMIT 1)
       WHERE c.lifecycle_state='pre_founder' AND c.record_mode='principal_only' AND c.venture_id IS NULL AND c.bmr_id IS NULL AND plan.event_id IS NULL
       ORDER BY book.created_at ASC,book.event_id ASC LIMIT ?`,limit);
+    const operating=await all(env.DB,`WITH requests AS (
+      SELECT c.bmr_id,c.context_id,c.founder_id,a.occurred_at,a.audit_id,
+        ROW_NUMBER() OVER(PARTITION BY c.bmr_id ORDER BY a.occurred_at DESC,a.audit_id DESC) AS latest
+      FROM gv1_audit_log a
+      JOIN gv1_principal_contexts c ON c.context_id=a.entity_id
+      WHERE a.entity_type='galvichart' AND a.source='galvicare-1.0-day4'
+        AND a.reason_code='schedule_galviclinic' AND a.actor_type='customer'
+        AND c.status='active' AND c.bmr_id IS NOT NULL
+    )
+    SELECT req.bmr_id,req.context_id,req.founder_id,f.first_name,f.last_name,v.venture_name,
+      req.occurred_at AS requested_at,score.payload_json AS score_json
+    FROM requests req
+    JOIN gv1_business_medical_records b ON b.bmr_id=req.bmr_id AND b.status='open'
+    JOIN gv1_ventures v ON v.venture_id=b.venture_id
+    JOIN gv1_founders f ON f.founder_id=req.founder_id
+    LEFT JOIN gv1_day2_intake_results score ON score.result_id=(
+      SELECT result_id FROM gv1_day2_intake_results WHERE context_id=req.context_id AND result_type='score'
+      ORDER BY record_version DESC,created_at DESC LIMIT 1
+    )
+    WHERE req.latest=1 AND NOT EXISTS (
+      SELECT 1 FROM gv1_treatment_plans p WHERE p.bmr_id=req.bmr_id
+        AND p.status='active' AND p.created_at>=req.occurred_at
+    )
+    ORDER BY req.occurred_at ASC,req.audit_id ASC LIMIT ?`,limit);
     const items=rows.map(r=>{const score=parse(r.score_json,{}),booking=parse(r.booking_payload,{});return{queue_type:'galviclinic_prefounder_review',status:'awaiting_business_physician',reason:'Founder Readiness / SPUR Pre-Founder recommendation requires Business Physician review',principal_id:r.founder_id,context_id:r.context_id,first_name:r.first_name,last_name:r.last_name,email:r.email,lifecycle_state:r.lifecycle_state,record_mode:r.record_mode,requested_at:r.requested_at,founder_readiness_score:score.overall_score??null,acuity_score:score.acuity_score??null,acuity_band:score.acuity_band||null,clinical_confidence:score.clinical_confidence??null,presenting_context:booking.presenting_context||{},manual_repair:'NO'};});
-    return success(ctx,{items,limit,queue_scope:'pending_galviclinic_business_physician_review',manual_repair:'NO'});
+    for(const row of operating){
+      const score=parse(row.score_json,{});
+      items.push({queue_type:'galviclinic_operating_review',status:'awaiting_business_physician',
+        reason:'Customer requested GalviClinic review',bmr_id:row.bmr_id,context_id:row.context_id,
+        principal_id:row.founder_id,first_name:row.first_name,last_name:row.last_name,venture_name:row.venture_name,
+        requested_at:row.requested_at,overall_score:score.overall_score??null,
+        acuity_score:score.acuity_score??null,acuity_band:score.acuity_band||null,manual_repair:'NO'});
+    }
+    items.sort((a,b)=>a.requested_at.localeCompare(b.requested_at));
+    return success(ctx,{items:items.slice(0,limit),limit,queue_scope:'pending_galviclinic_business_physician_review',manual_repair:'NO'});
   }
   const preFounderChart=path.match(/^\/api\/v1\/operator\/principal-contexts\/([^/]+)\/chart$/);
   if(request.method==='GET'&&preFounderChart)return success(ctx,{chart:await preFounderProjectionForPhysician(env,decodeURIComponent(preFounderChart[1]))});

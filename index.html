@@ -1841,7 +1841,37 @@ function pruneGalviPathInternalSections(panel){
 
     el('return-galvishot-result')?.addEventListener('click',requestResult);
     function openGalviPathCheckUp(){ if(typeof fireGalviEvent==='function'){try{fireGalviEvent('galvipath_checkup_clicked',{product:'galvipath',session_id:sessionId(),stage:'GalviPath Check Up'});}catch(e){}} window.open(GALVIPATH_CHECKUP_URL,'_blank','noopener'); }
-    function openGalviClinicHandoff(){ if(typeof fireGalviEvent==='function'){try{fireGalviEvent('clinic_booking_clicked',{product:'galviclinic',session_id:sessionId(),stage:'GalviClinic Handoff'});}catch(e){}} const msg='Your GalviCare™ diagnostic pathway is complete. Your GalviClinic™ treatment discussion is the next step.'; const target=el('galvipath-error')||el('galvishot-result-error'); if(target){ target.textContent=msg+' Use the contact page if scheduling is not yet connected.'; target.classList.remove('hidden'); } window.open(GALVICLINIC_FALLBACK_URL,'_blank','noopener'); }
+    async function openGalviClinicHandoff(event){
+      if(typeof fireGalviEvent==='function'){try{fireGalviEvent('clinic_booking_clicked',{product:'galviclinic',session_id:sessionId(),stage:'GalviClinic Handoff'});}catch(e){}}
+      const requestClinic=window.GalviChartDay4?.requestClinic;
+      if(!requestClinic){window.open(GALVICLINIC_FALLBACK_URL,'_blank','noopener');return;}
+      const button=event.currentTarget;
+      const target=el('galvipath-error')||el('galvishot-result-error');
+      button.disabled=true;
+      const booking=window.open('about:blank','_blank');
+      if(booking)booking.opener=null;
+      try{
+        const request=await requestClinic();
+        const url=new URL(request.booking_url);
+        if(url.protocol!=='https:')throw new Error('The booking link is unavailable.');
+        if(target){
+          target.textContent='Your GalviClinic review request was sent. Choose an appointment in the scheduler.';
+          target.classList.remove('hidden');
+          if(!booking||booking.closed){
+            const link=document.createElement('a');
+            link.href=url.href;link.target='_blank';link.rel='noopener';link.textContent='Open the scheduler';
+            target.append(' ',link);
+          }
+        }
+        if(booking&&!booking.closed)booking.location.replace(url.href);
+      }catch(error){
+        booking?.close();
+        if(target){
+          target.textContent=error.message||'Could not send your GalviClinic review request. Please retry.';
+          target.classList.remove('hidden');
+        }
+      }finally{button.disabled=false;}
+    }
     el('book-galviclinic')?.addEventListener('click',openGalviClinicHandoff);
     el('galvipath-book-galviclinic')?.addEventListener('click',openGalviClinicHandoff);
     const params=new URLSearchParams(location.search); if((params.get('product')||'').toLowerCase()==='galvishot'&&!params.get('paid')) window.showIntegratedGalviShotPaywall();
