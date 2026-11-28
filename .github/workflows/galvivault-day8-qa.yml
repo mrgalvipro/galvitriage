@@ -157,12 +157,16 @@ jobs:
           page_status="$(curl -sS -o /tmp/day8-preauth.html -D /tmp/day8-preauth.headers -w '%{http_code}' "$PORTAL_URL")"
           echo "page_status=$page_status" | tee /tmp/day8-preauth-status.txt
           test "$page_status" = "200"
-          grep -q 'Business Physician Workspace' /tmp/day8-preauth.html
-          api_status="$(curl -sS -o /tmp/day8-me.json -w '%{http_code}' "${PORTAL_URL}api/v1/operator/me")"
-          echo "api_status=$api_status" | tee -a /tmp/day8-preauth-status.txt
-          test "$api_status" = "401"
-          grep -q 'GV_AUTH_REQUIRED' /tmp/day8-me.json
-          ! grep -Eqi 'bmr_id|founder_id|venture_id' /tmp/day8-me.json
+          grep -Fq 'QA — NOT PRODUCTION' /tmp/day8-preauth.html
+          grep -Fq 'id="authForms"' /tmp/day8-preauth.html
+          grep -Fq 'Sign in on this approved browser' /tmp/day8-preauth.html
+          for route in me clinic-queue recent-clinic-records; do
+            api_status="$(curl -sS -o "/tmp/day8-$route.json" -w '%{http_code}' "${PORTAL_URL}api/v1/operator/$route")"
+            echo "$route status=$api_status" | tee -a /tmp/day8-preauth-status.txt
+            test "$api_status" = "401"
+            grep -q 'GV_AUTH_REQUIRED' "/tmp/day8-$route.json"
+            ! grep -Eqi 'bmr_id|founder_id|venture_id' "/tmp/day8-$route.json"
+          done
 
       - name: E2E-18 final read-only D1 assertion catalog
         id: d1final
@@ -246,6 +250,8 @@ jobs:
             /tmp/day8-preauth.headers
             /tmp/day8-preauth.html
             /tmp/day8-me.json
+            /tmp/day8-clinic-queue.json
+            /tmp/day8-recent-clinic-records.json
             /tmp/day8-e2e18-d1-final.json
             /tmp/day8-e2e19-galvicare-status.txt
             /tmp/day8-e2e19-galvicare.headers
