@@ -75,7 +75,11 @@ replaceOnce('if(result.support_recommendation){',`const navigationRow=document.c
       previousOutput.type='button';
       previousOutput.className='secondary-button';
       previousOutput.textContent='Back to GalviSight™';
-      previousOutput.addEventListener('click',showSight);
+      previousOutput.addEventListener('click',()=>{
+        const chart=el('galvichart-day4');
+        chart?.classList.remove('active');
+        void showSight();
+      });
       navigationRow.appendChild(previousOutput);
       panel.appendChild(navigationRow);
 
@@ -88,6 +92,8 @@ replaceOnce(
   "el('galvisight-back-galvishot')?.addEventListener('click',requestResult);",
   "el('galvisight-back-galvishot')?.addEventListener('click',requestResult);\n    el('galvisight-previous-output')?.addEventListener('click',requestResult);"
 );
+replaceOnce('const urgency=result.urgency;', 'const urgency=result.urgency??undefined;');
+replaceOnce('const next=result.next_step;', 'const next=result.next_step??undefined;');
 
 function stripExisting(signature){
   while(html.includes(signature)){
