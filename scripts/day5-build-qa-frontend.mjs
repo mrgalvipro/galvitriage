@@ -60,6 +60,35 @@ const ADAPTERS=[
 
 let html=readFileSync(OUT,'utf8');
 
+function replaceOnce(original,replacement){
+  if(html.split(original).length!==2)throw new Error(`Expected one QA navigation insertion point: ${original}`);
+  html=html.replace(original,replacement);
+}
+
+replaceOnce(
+  "const checkupRow=document.createElement('div'); checkupRow.className='button-row'; const checkupButton=document.createElement('button'); checkupButton.type='button'; checkupButton.className='secondary-button'; checkupButton.textContent='GalviPath™ Check Up'; checkupButton.addEventListener('click',openGalviPathCheckUp); checkupRow.appendChild(checkupButton); cadence.appendChild(checkupRow); panel.appendChild(cadence);",
+  'panel.appendChild(cadence);'
+);
+replaceOnce('if(result.support_recommendation){',`const navigationRow=document.createElement('div');
+      navigationRow.className='button-row';
+      const previousOutput=document.createElement('button');
+      previousOutput.type='button';
+      previousOutput.className='secondary-button';
+      previousOutput.textContent='Back to GalviSight™';
+      previousOutput.addEventListener('click',showSight);
+      navigationRow.appendChild(previousOutput);
+      panel.appendChild(navigationRow);
+
+      if(result.support_recommendation){`);
+replaceOnce(
+  '<button id="print-galvisight"',
+  '<button id="galvisight-previous-output" class="secondary-button" type="button">Back to GalviShot™</button>\n        <button id="print-galvisight"'
+);
+replaceOnce(
+  "el('galvisight-back-galvishot')?.addEventListener('click',requestResult);",
+  "el('galvisight-back-galvishot')?.addEventListener('click',requestResult);\n    el('galvisight-previous-output')?.addEventListener('click',requestResult);"
+);
+
 function stripExisting(signature){
   while(html.includes(signature)){
     const index=html.indexOf(signature),start=html.lastIndexOf('<script>',index),end=html.indexOf('</script>',index);
