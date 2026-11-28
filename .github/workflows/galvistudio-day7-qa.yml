@@ -214,6 +214,14 @@ jobs:
           NODE
           node scripts/day6-deployed-e2e.mjs | tee day7-day6-deployed-e2e.json
           node scripts/day7-deployed-release-e2e.mjs | tee day7-release-deployed-e2e.json
+          for route in day5/customer/galviguide day4/chart/command; do
+            status=$(curl -sS -o day7-route-auth.json -w '%{http_code}' \
+              -H 'Content-Type: application/json' --data '{}' "$DAY7_QA_URL/api/v1/$route")
+            if [ "$status" != 401 ] || ! jq -e '.error.code == "GV_AUTH_REQUIRED"' day7-route-auth.json >/dev/null; then
+              echo "::error::Expected authenticated route /api/v1/$route to reject a signed-out request with HTTP 401, got $status."
+              exit 1
+            fi
+          done
 
       - name: Deploy cumulative existing QA frontend
         shell: bash

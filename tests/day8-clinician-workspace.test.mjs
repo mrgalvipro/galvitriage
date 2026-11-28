@@ -77,7 +77,9 @@ test('QA handoff uses the authenticated adapter and leaves shared booking behavi
   const baseline=read('index.html'),qa=read('day5-customer-care-routing.js'),chart=read('day4-galvichart-browser.js');
   assert.doesNotMatch(baseline,/requestClinic/);
   assert.match(qa,/document\.addEventListener\('click',openGalviClinicHandoff,true\)/);
-  assert.match(qa,/await requestClinic\(\)[\s\S]*booking\.location\.replace/);
+  assert.match(qa,/await chart\.requestClinic\(\)[\s\S]*booking\.location\.replace/);
+  assert.match(qa,/#book-galviclinic,#galvipath-book-galviclinic,#galvichart-book-galviclinic/);
+  assert.match(chart,/clinicHandoffEnabled[\s\S]*button\.id='galvichart-book-galviclinic'/);
   const request=chart.slice(chart.indexOf('async requestClinic()'),chart.indexOf('      checkIn,'));
   assert.match(request,/await context\(\)/);
   assert.match(request,/schedule_galviclinic/);

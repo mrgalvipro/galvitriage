@@ -1,19 +1,8 @@
 name: GalviStudio GalviCare 1.0 Day 4 GalviChart QA Critical Path
 
 on:
+  # The cumulative Day 7 gate owns automatic deployment to the shared QA Worker.
   workflow_dispatch:
-  push:
-    branches: [qa-revamped-galvicare-0-5]
-    paths:
-      - worker/day4-galvicare-1-0.js
-      - worker/day4-customer-projection-v2.js
-      - worker/day4-session-identity-entry.js
-      - day4-galvichart-browser.js
-      - day4-customer-experience-hardening.js
-      - scripts/day4-build-qa-frontend.mjs
-      - tests/day4-galvicare-1-0.test.mjs
-      - wrangler.day4.json
-      - .github/workflows/day4-qa-reasoning-timeline.yml
 
 permissions:
   contents: read
