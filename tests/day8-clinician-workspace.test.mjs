@@ -72,3 +72,14 @@ test('Clinic queue discovers a booked operating record, deduplicates it and pres
     await assert.rejects(call(recent,undefined,{...identity,role:'clinician'}),{code:'GV_AUTH_FORBIDDEN'});
   }finally{db.close();}
 });
+
+test('QA handoff uses the authenticated adapter and leaves shared booking behavior intact',()=>{
+  const baseline=read('index.html'),qa=read('day5-customer-care-routing.js'),chart=read('day4-galvichart-browser.js');
+  assert.doesNotMatch(baseline,/requestClinic/);
+  assert.match(qa,/document\.addEventListener\('click',openGalviClinicHandoff,true\)/);
+  assert.match(qa,/await requestClinic\(\)[\s\S]*booking\.location\.replace/);
+  const request=chart.slice(chart.indexOf('async requestClinic()'),chart.indexOf('      checkIn,'));
+  assert.match(request,/await context\(\)/);
+  assert.match(request,/schedule_galviclinic/);
+  assert.doesNotMatch(request,/bmr_id|context_id/);
+});

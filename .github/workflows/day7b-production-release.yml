@@ -4,7 +4,6 @@ on:
   push:
     branches: [qa-revamped-galvicare-0-5]
     paths:
-      - '.github/workflows/day7b-production-release.yml'
       - 'scripts/day7b-build-production-frontend.mjs'
       - 'scripts/day7b-d1-api.mjs'
       - 'scripts/day7b-verify-production-runtime-isolation.mjs'
@@ -12,7 +11,6 @@ on:
       - 'worker/production-entry.js'
       - 'worker/worker.js'
       - 'wrangler.production.jsonc'
-      - 'index.html'
       - 'tests/day7b-environment-isolation.test.mjs'
 
 permissions:

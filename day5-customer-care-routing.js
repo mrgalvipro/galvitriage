@@ -104,9 +104,44 @@ function queueStageRefresh(force=false){
   refreshQueued=true;
   queueMicrotask(()=>{refreshQueued=false;refresh(force).catch(()=>{})});
 }
+async function openGalviClinicHandoff(event){
+            const requestClinic=window.GalviChartDay4?.requestClinic;
+      if(!requestClinic)return;
+      const button=event.target.closest('#book-galviclinic,#galvipath-book-galviclinic');
+      if(!button)return;
+      event.preventDefault();
+      event.stopPropagation();
+      if(typeof window.fireGalviEvent==='function'){try{window.fireGalviEvent('clinic_booking_clicked',{product:'galviclinic',session_id:session(),stage:'GalviClinic Handoff'});}catch{}}
+      const target=byId(button.id==='galvipath-book-galviclinic'?'galvipath-error':'galvishot-result-error');
+      button.disabled=true;
+      const booking=window.open('about:blank','_blank');
+      if(booking)booking.opener=null;
+      try{
+        const request=await requestClinic();
+        const url=new URL(request.booking_url);
+        if(url.protocol!=='https:')throw new Error('The booking link is unavailable.');
+        if(target){
+          target.textContent='Your GalviClinic review request was sent. Choose an appointment in the scheduler.';
+          target.classList.remove('hidden');
+          if(!booking||booking.closed){
+            const link=document.createElement('a');
+            link.href=url.href;link.target='_blank';link.rel='noopener';link.textContent='Open the scheduler';
+            target.append(' ',link);
+          }
+        }
+        if(booking&&!booking.closed)booking.location.replace(url.href);
+      }catch(error){
+        booking?.close();
+        if(target){
+          target.textContent=error.message||'Could not send your GalviClinic review request. Please retry.';
+          target.classList.remove('hidden');
+        }
+      }finally{button.disabled=false;}
+    }
 function install(){
   if(window[INSTALL_KEY]){console.info(SIGNATURE,'singleton already active');return}
   window[INSTALL_KEY]=true;
+  document.addEventListener('click',openGalviClinicHandoff,true);
   installStyle();installTrademarking();
   const observer=new MutationObserver(()=>queueStageRefresh(false));
   observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style']});
