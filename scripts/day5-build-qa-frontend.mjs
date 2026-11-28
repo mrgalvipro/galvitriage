@@ -78,7 +78,7 @@ replaceOnce('if(result.support_recommendation){',`const navigationRow=document.c
       previousOutput.addEventListener('click',()=>{
         const chart=el('galvichart-day4');
         chart?.classList.remove('active');
-        void showSight();
+        void window.showGalviSight();
       });
       navigationRow.appendChild(previousOutput);
       panel.appendChild(navigationRow);
@@ -90,7 +90,7 @@ replaceOnce(
 );
 replaceOnce(
   "el('galvisight-back-galvishot')?.addEventListener('click',requestResult);",
-  "el('galvisight-back-galvishot')?.addEventListener('click',requestResult);\n    el('galvisight-previous-output')?.addEventListener('click',requestResult);"
+  "el('galvisight-back-galvishot')?.addEventListener('click',requestResult);\n    el('galvisight-previous-output')?.addEventListener('click',()=>window.showIntegratedGalviShotResult());"
 );
 replaceOnce('const urgency=result.urgency;', 'const urgency=result.urgency??undefined;');
 replaceOnce('const next=result.next_step;', 'const next=result.next_step??undefined;');
