@@ -36,35 +36,41 @@ if (!PRESTRIPE) {
 const links = PRESTRIPE ? placeholders : approved;
 let html = readFileSync('index.html', 'utf8');
 
+const sourceEndpoint = /^const GALVICARE_INTAKE_ENDPOINT = '(?:https:\/\/galvicare-triage-intake\.mrgalvipro\.workers\.dev|https:\/\/galvicare-0-5-production\.mrgalvipro\.workers\.dev)';$/m;
 const replacements = [
   [
-    "const GALVICARE_INTAKE_ENDPOINT = 'https://galvicare-triage-intake.mrgalvipro.workers.dev';",
+    sourceEndpoint,
     `const GALVICARE_INTAKE_ENDPOINT = '${PROD_ENDPOINT}';`
   ],
   [
     "const GALVISCORE_STRIPE_PAYMENT_LINK = 'https://buy.stripe.com/test_bJe7sM5Ze9jdc8qgG253O01';",
-    `const GALVISCORE_STRIPE_PAYMENT_LINK = '${links.GALVISCORE_LIVE_PAYMENT_LINK}';`
+    `const GALVISCORE_STRIPE_PAYMENT_LINK = '${links.GALVISCORE_LIVE_PAYMENT_LINK}';`,
+    `const GALVISCORE_STRIPE_PAYMENT_LINK = '${defaults.GALVISCORE_LIVE_PAYMENT_LINK}';`
   ],
   [
     "PAYMENT_LINK: 'https://buy.stripe.com/test_00w14odrG1QLdcu9dA53O02'",
-    `PAYMENT_LINK: '${links.GALVISHOT_LIVE_PAYMENT_LINK}'`
+    `PAYMENT_LINK: '${links.GALVISHOT_LIVE_PAYMENT_LINK}'`,
+    `PAYMENT_LINK: '${defaults.GALVISHOT_LIVE_PAYMENT_LINK}'`
   ],
   [
     "const GALVISIGHT_STRIPE_PAYMENT_LINK = 'https://buy.stripe.com/test_eVq3cw3R63YT6O6ahE53O03';",
-    `const GALVISIGHT_STRIPE_PAYMENT_LINK = '${links.GALVISIGHT_LIVE_PAYMENT_LINK}';`
+    `const GALVISIGHT_STRIPE_PAYMENT_LINK = '${links.GALVISIGHT_LIVE_PAYMENT_LINK}';`,
+    `const GALVISIGHT_STRIPE_PAYMENT_LINK = '${defaults.GALVISIGHT_LIVE_PAYMENT_LINK}';`
   ],
   [
     "const GALVIPATH_STRIPE_PAYMENT_LINK = 'https://buy.stripe.com/test_fZu14ofzO9jd8We1L853O05';",
-    `const GALVIPATH_STRIPE_PAYMENT_LINK = '${links.GALVIPATH_LIVE_PAYMENT_LINK}';`
+    `const GALVIPATH_STRIPE_PAYMENT_LINK = '${links.GALVIPATH_LIVE_PAYMENT_LINK}';`,
+    `const GALVIPATH_STRIPE_PAYMENT_LINK = '${defaults.GALVIPATH_LIVE_PAYMENT_LINK}';`
   ]
 ];
 
-for (const [from, to] of replacements) {
-  if (!html.includes(from)) {
-    console.error(`BLOCKED — expected production patch anchor not found: ${from.slice(0, 90)}`);
+for (const [from, to, canonical] of replacements) {
+  const source = typeof from === 'string' && !html.includes(from) ? canonical : from;
+  if (!source || !(typeof source === 'string' ? html.includes(source) : source.test(html))) {
+    console.error(`BLOCKED — expected production patch anchor not found: ${String(from).slice(0, 90)}`);
     process.exit(3);
   }
-  html = html.replace(from, to);
+  html = html.replace(source, to);
 }
 
 html = html.replace('</head>', `<style id="day7b-production-hardening">\n[id$="-qa-override"], #qa-ribbon, .qa-ribbon, [data-qa-only="true"] { display:none !important; }\n</style>\n</head>`);

@@ -1,32 +1,25 @@
 name: Day 7B Production Release
 
 on:
-  push:
-    branches: [qa-revamped-galvicare-0-5]
-    paths:
-      - '.github/workflows/day7b-production-release.yml'
-      - 'scripts/day7b-build-production-frontend.mjs'
-      - 'scripts/day7b-d1-api.mjs'
-      - 'scripts/day7b-verify-production-runtime-isolation.mjs'
-      - 'migrations/production/**'
-      - 'worker/production-entry.js'
-      - 'worker/worker.js'
-      - 'wrangler.production.jsonc'
-      - 'index.html'
-      - 'tests/day7b-environment-isolation.test.mjs'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: galvicare-galvivault-production-promotion
+  cancel-in-progress: false
+
 jobs:
   release-production-frontend:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout authoritative QA release source
+      - name: Checkout exact production release source
         uses: actions/checkout@v4
         with:
-          ref: qa-revamped-galvicare-0-5
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Set up Node 22
@@ -40,6 +33,14 @@ jobs:
           npm run stabilization:gate
           npm run day7b:gate
           git diff --check
+
+      - name: Verify revised customer frontend before deployment
+        run: |
+          set -euo pipefail
+          node scripts/day7b-build-production-frontend.mjs
+          for marker in 'galvisight-previous-output' 'Back to GalviSight' 'Your GalviClinic assessment is complete' 'Acknowledge Treatment Plan'; do
+            grep -Fq "$marker" index.production.html || { echo "::error::Missing revised customer functionality: $marker"; exit 1; }
+          done
 
       - name: Production D1 GREEN
         env:
