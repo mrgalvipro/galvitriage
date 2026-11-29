@@ -89,13 +89,15 @@ test('GalviShot uses upstream canonical session and does not create one', () => 
 });
 
 test('GalviSight handoff retains the canonical session but now stops at the commercial paywall first', () => {
-  assert.match(html, /el\('continue-galvisight'\)[\s\S]*showGalviSightPaywall\(\)/);
+  assert.match(html, /el\('continue-galvisight'\)[\s\S]*?await showSight\(\{openCheckoutIfLocked:true\}\)/);
+  assert.match(html, /if\(openCheckoutIfLocked\)\{\s*showGalviSightPaywall\(\);\s*return false;/);
   assert.match(html, /function showGalviSightPaywall\(\)[\s\S]*setShotStage\('GalviSight Paywall'\)/);
   assert.match(html, /function setShotStage\(stage\)[\s\S]*updateJourneyStage\(sessionId\(\), stage\)/);
 });
 
 test('GalviPath handoff retains the canonical session but stops at its commercial paywall first', () => {
-  assert.match(html, /el\('continue-galvipath'\)[\s\S]*showGalviPathPaywall\(\)/);
+  assert.match(html, /el\('continue-galvipath'\)[\s\S]*?await showGalviPath\(\{openCheckoutIfLocked:true\}\)/);
+  assert.match(html, /if\(openCheckoutIfLocked\)\{\s*showGalviPathPaywall\(\);\s*return false;/);
   assert.match(html, /function showGalviPathPaywall\(\)[\s\S]*setShotStage\('GalviPath Paywall'\)/);
 });
 
