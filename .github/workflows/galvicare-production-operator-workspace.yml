@@ -1,0 +1,46 @@
+name: GalviCare Production Operator Workspace
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: galvicare-galvivault-production-promotion
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check production Worker and workspace assets
+        run: |
+          node --check worker/production-entry.js
+          node --test tests/production-galvivault-integration.test.mjs
+          test -s clinician-portal/index.html
+          test -s clinician-portal/app.js
+      - name: Deploy production Worker and workspace
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config wrangler.production.jsonc
+      - name: Verify customer health, workspace assets, and operator authentication
+        run: |
+          set -euo pipefail
+          base=https://galvicare-0-5-production.mrgalvipro.workers.dev
+          curl --fail --silent --show-error --retry 5 "$base/health" |
+            jq -e '.success and .environment == "production" and .db_bound and .stripe_mode == "live"'
+          curl --fail --silent --show-error --retry 5 "$base/operator/" -o "$RUNNER_TEMP/operator.html"
+          grep -qi 'operator workspace' "$RUNNER_TEMP/operator.html"
+          curl --fail --silent --show-error "$base/operator/app.js" -o "$RUNNER_TEMP/operator.js"
+          grep -Fq '/api/v1/operator/auth/enroll' "$RUNNER_TEMP/operator.js"
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$base/api/v1/operator/clinic-queue")
+          test "$status" = 401
