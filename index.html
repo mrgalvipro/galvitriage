@@ -732,6 +732,7 @@ function normalizeScoreResult(result){ return {session_id:result.session_id,galv
 function escapeHtml(value){ return String(value||'').replace(/[&<>"']/g,function(ch){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]; }); }
 function isDay6DownstreamStage(stage){ return ['GalviShot','GalviSight','GalviPath'].includes(String(stage||'')); }
 async function restoreGalviCareSession(){
+  if (localStorage.getItem(GALVI_SUBMITTED_STORAGE_KEY) === 'false') return false;
   const sessionId=getStoredSessionId();
   if(!sessionId) return false;
 
