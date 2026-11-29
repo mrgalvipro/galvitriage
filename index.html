@@ -700,7 +700,7 @@ questions.forEach((q,i)=>{ const label=document.createElement('label'); label.in
 function buildPayload(formData,scoredAnswers){ return {action:'submit_triage',session:{session_id:getOrCreateSessionId(),timestamp:new Date().toISOString(),source:'galvitriage_github_live',utm_source:getUrlParam('utm_source'),utm_campaign:getUrlParam('utm_campaign'),device_type:getDeviceType()},founder:{first_name:formData.get('first_name')||'',last_name:formData.get('last_name')||'',email:formData.get('email')||'',phone:formData.get('phone')||'',linkedin_url:'',consent:formData.get('consent')==='on'},venture:{venture_name:formData.get('venture_name')||'',website:formData.get('website')||'',organization_stage:formData.get('organization_stage')||'',organization_type:formData.get('organization_type')||'',industry:formData.get('industry')||'',revenue_range:formData.get('revenue_range')||'',team_size:formData.get('team_size')||''},scored_answers:scoredAnswers,priority:{highest_impact_area:formData.get('highest_impact_area')||''},open_text:{biggest_challenge:formData.get('biggest_challenge')||'',one_30_day_problem:formData.get('one_30_day_problem')||'',growth_blocker:formData.get('growth_blocker')||'',feels_broken:formData.get('feels_broken')||'',keeps_up_at_night:formData.get('keeps_up_at_night')||''},journey_event:{event_name:'galvitriage_submitted',screen:'GalviTriage'}}; }
 function buildBrowserGalviVitals(payload){ const weights={problem:0.12,customer:0.15,product:0.15,revenue:0.16,business_model:0.12,distribution:0.10,leadership:0.10,technology_operations:0.10}; const buckets={}; Object.keys(weights).forEach(key=>buckets[key]=[]); questions.forEach(q=>{ const answer=Math.max(1,Math.min(5,Number(payload.scored_answers[q.key]||1))); buckets[q.dimension].push(Math.round(((answer-1)/4)*100)); }); const dimension_scores={}; Object.entries(buckets).forEach(([key,values])=>{ dimension_scores[key]=Math.round(values.reduce((sum,value)=>sum+value,0)/values.length); }); const score=Math.round(Object.entries(weights).reduce((sum,[key,weight])=>sum+(dimension_scores[key]*weight),0)); const health_band=score<40?'Critical':score<60?'At Risk':score<80?'Stable':'Healthy'; const sorted=Object.entries(dimension_scores).sort((a,b)=>a[1]-b[1]); const weakest_dimensions=sorted.slice(0,2).map(([key,value])=>({key,label:labelDomain(key),score:value,insight:insightForDimension(key)})); const strongest_dimensions=sorted.slice(-2).reverse().map(([key,value])=>({key,label:labelDomain(key),score:value})); const weakest=weakest_dimensions[0]; return {session_id:payload.session.session_id,product:'GalviVitals',score,classification:health_band,health_band,dimension_scores,strongest_dimensions,weakest_dimensions,confidence:100,confidence_band:'high',rules_version:SCORING_VERSION,question_contract_version:QUESTION_CONTRACT_VERSION,generation_source:'browser_rules',interpretation:`Your business health snapshot is ${health_band}.`,growth_insight:`${weakest.insight} Your priority risk signal is ${weakest.label} (${weakest.score}/100).`}; }
 function buildBrowserGalviScore(payload,vitals){ return {session_id:payload.session.session_id,score:vitals.score,classification:vitals.score<40?'Critical':vitals.score<60?'Strained':vitals.score<80?'Stable but Watch':vitals.score<90?'Healthy':'Healthy/Scaling',health_band:vitals.health_band,dimension_scores:vitals.dimension_scores,strongest_dimensions:vitals.strongest_dimensions,weakest_dimensions:vitals.weakest_dimensions,confidence:vitals.confidence,confidence_band:vitals.confidence_band,rules_version:SCORING_VERSION,question_contract_version:QUESTION_CONTRACT_VERSION,generation_source:'browser_rules'}; }
-async function callGalviCareApi(body){ const response=await fetch(GALVICARE_API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); let result={}; try{result=await response.json();}catch(error){result={success:false,message:'Worker returned a non-JSON response'};} if(!response.ok||!result.success)throw new Error(result.message||result.error||'Worker request failed'); return result; }
+async function callGalviCareApi(body){ const response=await fetch(GALVICARE_API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); let result={}; try{result=await response.json();}catch(error){result={success:false,message:'Worker returned a non-JSON response'};} if(!response.ok||!result.success)throw Object.assign(new Error(result.message||result.error||'Worker request failed'),{httpStatus:response.status,apiAction:result.action}); return result; }
 async function submitToGalviCareWorker(payload){ return callGalviCareApi(payload); }
 function displayResults(vitals){
   const score=Number(vitals.score||0); showGalviCareState('VITALS');
@@ -768,6 +768,11 @@ async function restoreGalviCareSession(){
 
     return false;
   }catch(error){
+    if (error.httpStatus === 404 && error.apiAction === 'get_session_state' &&
+        error.message === 'GalviCare session not found' && getStoredSessionId() === sessionId) {
+      startNewGalviCareAssessment();
+      return false;
+    }
     fireGalviEvent('journey_error',{
       product:'galvicare',
       session_id:sessionId,
@@ -994,9 +999,23 @@ function checkGalviScoreAbandonment(){ const viewedAt=Number(localStorage.getIte
 const assessmentForm=document.getElementById('assessmentForm');
 assessmentForm.addEventListener('input',function(event){markTriageStarted(event.target&&event.target.name?event.target.name:'form_input');},{once:true});
 assessmentForm.addEventListener('change',function(){const formData=new FormData(assessmentForm); const answeredQuestions=questions.filter(q=>formData.get(q.key)).length; if(answeredQuestions===questions.length)trackGalviEvent('galvitriage_questions_completed',{journey_step:'questions_completed'});});
+const organizationStage = assessmentForm.elements.namedItem('organization_stage');
+const founderIntakeNotice = document.createElement('p');
+founderIntakeNotice.setAttribute('role', 'status');
+founderIntakeNotice.textContent = 'Idea-stage founders use Founder Readiness. Production Founder intake is currently unavailable.';
+founderIntakeNotice.hidden = true;
+organizationStage.insertAdjacentElement('afterend', founderIntakeNotice);
+function updateFounderIntakeAvailability() {
+  const isIdea = organizationStage.value === 'Idea';
+  founderIntakeNotice.hidden = !isIdea;
+  document.getElementById('submitButton').disabled = isIdea;
+}
+organizationStage.addEventListener('change', updateFounderIntakeAvailability);
+updateFounderIntakeAvailability();
 assessmentForm.addEventListener('submit', async function(e){
   e.preventDefault();
   const form = e.target;
+  if (organizationStage.value === 'Idea') return;
 
   if(!form.checkValidity()){
     trackGalviEvent('form_validation_error',{

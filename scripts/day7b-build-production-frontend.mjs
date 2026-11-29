@@ -81,12 +81,12 @@ function replaceCustomerFlow(anchor, replacement) {
 }
 
 replaceCustomerFlow(
-  "if(!response.ok||!result.success)throw new Error(result.message||result.error||'Worker request failed'); return result;",
+  "if(!response.ok||!result.success)throw Object.assign(new Error(result.message||result.error||'Worker request failed'),{httpStatus:response.status,apiAction:result.action}); return result;",
   `const paidOutput = ['get_or_generate_galvisight', 'get_or_generate_galvipath'].includes(body.action);
   if (paidOutput && response.status === 402 && result.status === 'locked' && result.payment_required === true) {
     return result;
   }
-  if(!response.ok||!result.success)throw new Error(result.message||result.error||'Worker request failed'); return result;`
+  if(!response.ok||!result.success)throw Object.assign(new Error(result.message||result.error||'Worker request failed'),{httpStatus:response.status,apiAction:result.action}); return result;`
 );
 
 for (const [product, render] of [['Sight', 'showSight'], ['Path', 'showGalviPath']]) {
@@ -158,6 +158,40 @@ replaceCustomerFlow(
   `
 );
 
+const founderBrowser = readFileSync('day1-prefounder-customer.js', 'utf8');
+const readinessQuestions = founderBrowser.match(/^const READINESS=\[[\s\S]*?^\];/m)?.[0];
+if (!readinessQuestions) throw new Error('Founder Readiness questions missing from customer adapter');
+const founderIntake = `<script>
+(() => {
+  ${readinessQuestions}
+  const form = document.getElementById('assessmentForm');
+  const stage = form?.elements.namedItem('organization_stage');
+  const businessSignals = document.getElementById('scoreQuestions');
+  if (!stage || !businessSignals) return;
+  const panel = document.createElement('section');
+  panel.className = 'panel';
+  const title = document.createElement('h2');
+  title.textContent = 'Founder Readiness Signals';
+  const questions = document.createElement('ol');
+  for (const [,question] of READINESS) {
+    const prompt = document.createElement('li');
+    prompt.textContent = question;
+    questions.appendChild(prompt);
+  }
+  panel.append(title, questions);
+  businessSignals.before(panel);
+  const update = () => {
+    const isIdea = stage.value === 'Idea';
+    panel.hidden = !isIdea;
+    businessSignals.classList.toggle('hidden', isIdea);
+  };
+  stage.addEventListener('change', update);
+  update();
+})();
+</script>
+`;
+replaceCustomerFlow('</body>', founderIntake + '</body>');
+
 const founderCompletion = `<script>
 (async () => {
   let session;
@@ -218,7 +252,7 @@ if (!PRESTRIPE) {
 }
 
 const output = PRESTRIPE ? 'index.production.prestripe.html' : 'index.production.html';
-writeFileSync(output, html, 'utf8');
+writeFileSync(output, html.replace(/[ \t]+$/gm, ''), 'utf8');
 console.log(PRESTRIPE
   ? `PASS — ${output} generated with Production Worker, QA controls hidden, TEST Stripe links removed, and four explicit LIVE-link placeholders.`
   : `PASS — ${output} generated with Production Worker, four approved Stripe LIVE links, and QA UI controls hidden.`);
