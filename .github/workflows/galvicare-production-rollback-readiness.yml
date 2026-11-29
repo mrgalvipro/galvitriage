@@ -2,6 +2,11 @@ name: GalviCare Production Rollback Readiness
 
 on:
   workflow_dispatch:
+    inputs:
+      apply_revised_schema:
+        description: Apply the rehearsed additive GalviCare 1.0 schema to production D1
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -9,6 +14,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: galvicare-galvivault-production-promotion
+  cancel-in-progress: false
 
 jobs:
   capture:
@@ -57,10 +66,34 @@ jobs:
           NODE
           git rev-parse HEAD HEAD:index.html > rollback-evidence/frontend-source.txt
           echo 'Production Worker allocations found in the version catalog. Frontend source commit and blob recorded.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Apply selected additive schema on live production D1
+        if: github.event_name == 'workflow_dispatch' && inputs.apply_revised_schema
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          d1=(npx --yes wrangler@4.120.0 d1 execute galvivault-0-5-production --remote --config wrangler.production.jsonc)
+          sql="SELECT (SELECT COUNT(*) FROM (SELECT venture_id FROM gv1_business_medical_records GROUP BY venture_id HAVING COUNT(*)>1)) AS duplicate_ventures, (SELECT COUNT(*) FROM gv1_schema_migrations WHERE migration_id IN ('0100','0101','0102','0103','D7A1') AND environment <> 'production') AS conflicting_markers"
+          "${d1[@]}" --command "$sql" --json > "$RUNNER_TEMP/schema-preflight.json"
+          jq -e 'length == 1 and .[0].success == true and (.[0].results | length == 1) and .[0].results[0].duplicate_ventures == 0 and .[0].results[0].conflicting_markers == 0' "$RUNNER_TEMP/schema-preflight.json" >/dev/null
+          for file in \
+            0100_galvicare_1_0_day1_foundation.sql \
+            0101_day1_principal_session_continuity.sql \
+            0102_galvicare_1_0_day2_intake_results.sql \
+            0103_galvicare_1_0_day3_governed_ai.sql \
+            0700_day7_release_membership.sql; do
+            "${d1[@]}" --yes --file "migrations/production/$file" --json > "$RUNNER_TEMP/migration.json"
+            jq -e 'length > 0 and all(.[]; .success == true)' "$RUNNER_TEMP/migration.json" >/dev/null
+          done
+          sql="SELECT COUNT(*) AS markers FROM gv1_schema_migrations WHERE migration_id IN ('0100','0101','0102','0103','D7A1') AND environment='production'; PRAGMA foreign_key_check;"
+          "${d1[@]}" --command "$sql" --json > "$RUNNER_TEMP/schema-verified.json"
+          jq -e 'length == 2 and all(.[]; .success == true) and .[0].results[0].markers == 5 and (.[1].results | length == 0)' "$RUNNER_TEMP/schema-verified.json" >/dev/null
       - name: Inventory revised care tables on live production D1
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECT_ALL_TABLES: ${{ github.event_name == 'workflow_dispatch' && inputs.apply_revised_schema }}
         run: |
           set -euo pipefail
           sql="WITH expected(name) AS (VALUES ('gv1_schema_migrations'), ('gv1_principal_contexts'), ('gv1_day2_intake_results'), ('gv1_day3_governed_artifacts'), ('gv1_prefounder_sessions'), ('gv1_prefounder_care_events'), ('gv1_treatment_plans'), ('gv8_operator_credentials'), ('gv8_operator_sessions')) SELECT expected.name, CASE WHEN s.name IS NULL THEN 'missing' ELSE 'present' END AS status FROM expected LEFT JOIN sqlite_schema s ON s.type='table' AND s.name=expected.name ORDER BY expected.name"
@@ -76,6 +109,9 @@ jobs:
           fs.writeFileSync('rollback-evidence/production-schema.json', JSON.stringify(rows, null, 2) + '\n');
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\n### Production D1 inventory\n\n' +
             rows.map(row => '- ' + row.name + ' — ' + row.status).join('\n') + '\n');
+          if (process.env.EXPECT_ALL_TABLES === 'true' && rows.some(row => row.status !== 'present')) {
+            throw new Error('Required production care tables are still missing after migration.');
+          }
           NODE
       - uses: actions/upload-artifact@v4
         if: always()
