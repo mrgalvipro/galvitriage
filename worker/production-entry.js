@@ -1,3 +1,4 @@
+import operatorWorker from './day8-day7-entry.js';
 import { productionGovernedSight } from './day3-galvicare-1-0.js';
 import day7aWorker from './worker.js';
 import galviVaultWorker from './day5-entry.js';
@@ -6,7 +7,8 @@ import founderWorker from './day7-customer-entry.js';
 const PRODUCTION_ORIGINS = new Set([
   'https://www.galvipro.com',
   'https://galvipro.com',
-  'https://mrgalvipro.github.io'
+  'https://mrgalvipro.github.io',
+  'https://galvicare-0-5-production.mrgalvipro.workers.dev'
 ]);
 const PRIMARY_PRODUCTION_ORIGIN = 'https://www.galvipro.com';
 const DAY7B_RUNTIME_MARKER = 'day7b-production-isolation-v4';
@@ -235,6 +237,17 @@ export default {
         return json(request, { success: false, error: { code: 'GV_AUTH_REQUIRED', message: 'An authenticated Founder session is required.' } }, 401);
       }
       return delegateGalviVault(request, env, ctx, founderWorker);
+    }
+    if (request.method === 'GET' && pathname === '/operator') {
+      return Response.redirect(new URL('/operator/', request.url), 308);
+    }
+    if (['GET', 'HEAD'].includes(request.method) && pathname.startsWith('/operator/')) {
+      const assetUrl = new URL(request.url);
+      assetUrl.pathname = pathname.slice('/operator'.length);
+      return operatorWorker.fetch(new Request(assetUrl, request), productionEnv(env, request), ctx);
+    }
+    if (pathname.startsWith('/api/v1/operator/') || pathname.startsWith('/api/v1/day7/clinician/')) {
+      return delegateGalviVault(request, env, ctx, operatorWorker);
     }
     if (pathname === '/ready' || pathname.startsWith('/api/v1/')) return delegateGalviVault(request, env, ctx);
     if (request.method === 'GET' && (pathname === '/' || pathname === '/health')) {
