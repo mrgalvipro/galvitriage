@@ -708,7 +708,7 @@ async function callGalviCareApi(body){ const response=await fetch(GALVICARE_API_
   if (paidOutput && response.status === 402 && result.status === 'locked' && result.payment_required === true) {
     return result;
   }
-  if(!response.ok||!result.success)throw new Error(result.message||result.error||'Worker request failed'); return result; }
+  if(!response.ok||!result.success)throw Object.assign(new Error(result.message||result.error||'Worker request failed'),{httpStatus:response.status,apiAction:result.action}); return result; }
 async function submitToGalviCareWorker(payload){ return callGalviCareApi(payload); }
 function displayResults(vitals){
   const score=Number(vitals.score||0); showGalviCareState('VITALS');
@@ -776,6 +776,11 @@ async function restoreGalviCareSession(){
 
     return false;
   }catch(error){
+    if (error.httpStatus === 404 && error.apiAction === 'get_session_state' &&
+        error.message === 'GalviCare session not found' && getStoredSessionId() === sessionId) {
+      startNewGalviCareAssessment();
+      return false;
+    }
     fireGalviEvent('journey_error',{
       product:'galvicare',
       session_id:sessionId,
