@@ -57,7 +57,28 @@ jobs:
           NODE
           git rev-parse HEAD HEAD:index.html > rollback-evidence/frontend-source.txt
           echo 'Production Worker allocations found in the version catalog. Frontend source commit and blob recorded.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Inventory revised care tables on live production D1
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          sql="WITH expected(name) AS (VALUES ('gv1_schema_migrations'), ('gv1_principal_contexts'), ('gv1_day2_intake_results'), ('gv1_day3_governed_artifacts'), ('gv1_prefounder_sessions'), ('gv1_prefounder_care_events'), ('gv1_treatment_plans'), ('gv8_operator_credentials'), ('gv8_operator_sessions')) SELECT expected.name, CASE WHEN s.name IS NULL THEN 'missing' ELSE 'present' END AS status FROM expected LEFT JOIN sqlite_schema s ON s.type='table' AND s.name=expected.name ORDER BY expected.name"
+          npx --yes wrangler@4.120.0 d1 execute galvivault-0-5-production --remote --config wrangler.production.jsonc --command "$sql" --json > "$RUNNER_TEMP/galvicare-schema.json"
+          node - "$RUNNER_TEMP/galvicare-schema.json" <<'NODE'
+          const fs = require('node:fs');
+          const response = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const rows = Array.isArray(response) ? response.flatMap(entry => entry.results || []) : [];
+          if (rows.length !== 9 || new Set(rows.map(row => row.name)).size !== 9 ||
+              rows.some(row => !['present', 'missing'].includes(row.status))) {
+            throw new Error('Production D1 inventory did not return all nine checks.');
+          }
+          fs.writeFileSync('rollback-evidence/production-schema.json', JSON.stringify(rows, null, 2) + '\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\n### Production D1 inventory\n\n' +
+            rows.map(row => '- ' + row.name + ' — ' + row.status).join('\n') + '\n');
+          NODE
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: galvicare-production-rollback-evidence
           path: rollback-evidence/
