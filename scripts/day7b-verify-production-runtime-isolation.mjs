@@ -42,7 +42,7 @@ console.log('[1/5] Verify Production health fingerprint');
 const healthResponse = await fetch(`${PROD_URL}/health`, { headers: { Origin: ORIGIN } });
 if (!healthResponse.ok) throw new Error(`Production /health returned ${healthResponse.status}`);
 const health = await healthResponse.json();
-if (!(health?.success === true && health?.environment === 'production' && health?.galvivault === 'galvivault-0-5-production' && health?.runtime_marker === 'day7b-production-isolation-v1' && health?.day7a_runtime_marker === 'day7a-payment-products-v1' && health?.db_bound === true)) {
+if (!(health?.success === true && health?.environment === 'production' && health?.galvivault === 'galvivault-0-5-production' && ['day7b-production-isolation-v1', 'day7b-production-isolation-v4'].includes(health?.runtime_marker) && health?.day7a_runtime_marker === 'day7a-payment-products-v1' && health?.db_bound === true)) {
   throw new Error(`Unexpected Production health fingerprint: ${JSON.stringify(health)}`);
 }
 console.log('PASS — Production health fingerprint');

@@ -212,6 +212,7 @@ export default {
         hubspot_credential_present: Boolean(String(env?.HUBSPOT_PRIVATE_APP_TOKEN || '').trim()),
         hubspot_adapter: HUBSPOT_ADAPTER_MARKER,
         fixture_mode: false,
+        stripe_mode: /^(?:sk|rk)_live_/.test(String(env?.STRIPE_SECRET_KEY || '').trim()) ? 'live' : 'unverified',
         api_version: 'v1',
         required_schema_version: '0005',
         db_bound: Boolean(env?.DB)

@@ -72,7 +72,7 @@ jobs:
               try:
                   with urllib.request.urlopen(request, timeout=20) as r:
                       last=json.load(r)
-                  if (last.get('success') is True and last.get('environment') == 'production' and last.get('runtime_marker') == 'day7b-production-isolation-v1' and last.get('galvivault') == 'galvivault-0-5-production' and last.get('db_bound') is True and last.get('stripe_mode') == 'live'):
+                  if (last.get('success') is True and last.get('environment') == 'production' and last.get('runtime_marker') == 'day7b-production-isolation-v4' and last.get('galvivault') == 'galvivault-0-5-production' and last.get('db_bound') is True and last.get('stripe_mode') == 'live'):
                       print(json.dumps(last, sort_keys=True))
                       break
               except Exception as exc:
