@@ -33,7 +33,7 @@ const READINESS=[
 ];
 const text=v=>String(v??'').trim();
 const esc=v=>text(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot',"'":'&#39;'}[c]));
-const input=n=>document.querySelector(`[name="${n}"]`);
+const input=n=>document.getElementById('assessmentForm')?.querySelector(`[name="${n}"]`);
 const labelize=v=>text(v).replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
 const newKey=p=>`${p}.${crypto.randomUUID?.()||Date.now()}`.slice(0,180);
 let submitting=false,tracked=false;
