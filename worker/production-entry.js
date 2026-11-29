@@ -1,4 +1,5 @@
 import operatorWorker from './day8-day7-entry.js';
+import operatorReportingWorker from './day8-commercial-entry.js';
 import { productionGovernedSight } from './day3-galvicare-1-0.js';
 import day7aWorker from './worker.js';
 import galviVaultWorker from './day5-entry.js';
@@ -255,6 +256,12 @@ export default {
         .on('title', { element: element => element.setInnerContent(title) })
         .on('header .qa', { element: element => element.setInnerContent('PRODUCTION') })
         .transform(asset);
+    }
+    if (request.method === 'GET' && (
+      pathname === '/api/v1/operator/galviboard' ||
+      pathname === '/api/v1/operator/commercial-reassessment-queue'
+    )) {
+      return delegateGalviVault(request, env, ctx, operatorReportingWorker);
     }
     if (pathname.startsWith('/api/v1/operator/') || pathname.startsWith('/api/v1/day7/clinician/')) {
       return delegateGalviVault(request, env, ctx, operatorWorker);
