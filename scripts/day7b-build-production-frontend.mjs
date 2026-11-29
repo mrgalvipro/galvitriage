@@ -73,7 +73,19 @@ for (const [from, to, canonical] of replacements) {
   html = html.replace(source, to);
 }
 
+html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, script => {
+  const generated = [
+    'GalviCare Day 4 GalviChart customer projection v1',
+    'GalviCare Day 5 customer Treatment Plan acknowledgement v1.1',
+    'Day 1 customer Pre-Founder pathway adapter.',
+    'Your GalviClinic assessment is complete'
+  ];
+  return generated.some(marker => script.includes(marker)) ? '' : script;
+});
+html = html.replace(/<style id="day7b-production-hardening">[\s\S]*?<\/style>/g, '');
+
 function replaceCustomerFlow(anchor, replacement) {
+  if (anchor !== '</body>' && html.includes(replacement.trimEnd())) return;
   if (html.split(anchor).length !== 2) {
     throw new Error(`Expected one production customer flow anchor: ${anchor}`);
   }
