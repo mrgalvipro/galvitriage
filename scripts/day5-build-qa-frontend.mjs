@@ -94,6 +94,33 @@ replaceOnce(
 );
 replaceOnce('const urgency=result.urgency;', 'const urgency=result.urgency??undefined;');
 replaceOnce('const next=result.next_step;', 'const next=result.next_step??undefined;');
+replaceOnce(
+  "el('continue-galvipath')?.addEventListener('click',function(){",
+  "el('continue-galvipath')?.addEventListener('click',async function(){"
+);
+replaceOnce(
+  '        showGalviPathPaywall();',
+  `        const errorBox=el('galvisight-error');
+        errorBox?.classList.add('hidden');
+        try{
+          const qa=window.GalviCareDay7D;
+          const result=await qa.callAuthoritativeApi('get_or_generate_galvipath');
+          if(result.status==='needs_followup'){
+            qa.exposeFollowupStage('GalviPath',result);
+          }else if(qa.entitlementPending(result)){
+            showGalviPathPaywall();
+          }else{
+            await qa.renderReadyStage('GalviPath',result);
+          }
+        }catch(error){
+          if(errorBox){
+            errorBox.textContent='GalviPath could not open. Please try again.';
+            errorBox.classList.remove('hidden');
+            errorBox.style.display='block';
+          }
+          console.error('GalviPath navigation failed.',error);
+        }`
+);
 
 function stripExisting(signature){
   while(html.includes(signature)){
