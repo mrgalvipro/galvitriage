@@ -227,7 +227,10 @@ export default {
     const founderPath = pathname.replace(/\/+$/, '');
     const founderProjection = request.method === 'GET' && founderPath === '/api/v1/day7/prefounder/projection';
     const founderCareEvent = request.method === 'POST' && founderPath === '/api/v1/day7/prefounder/care-events';
-    if (founderProjection || founderCareEvent) {
+    if (request.method === 'POST' && founderPath === '/api/v1/day7/prefounder/bootstrap') {
+      return delegateGalviVault(request, env, ctx, founderWorker);
+    }
+    if (founderProjection || founderCareEvent || (request.method === 'POST' && founderPath === '/api/v1/day7/prefounder/readiness-interpretation')) {
       if (!request.headers.get('X-Galvi-Day3-Session')?.trim()) {
         return json(request, { success: false, error: { code: 'GV_AUTH_REQUIRED', message: 'An authenticated Founder session is required.' } }, 401);
       }
@@ -274,6 +277,15 @@ export default {
         required_schema_version: '0005',
         db_bound: Boolean(env?.DB)
       });
+    }
+    const intakeStage = String(payload?.venture?.organization_stage || '').trim().toLowerCase();
+    if (action === 'submit_triage' && intakeStage === 'idea') {
+      return json(request, {
+        success: false,
+        action,
+        error: { code: 'GV_FOUNDER_READINESS_REQUIRED' },
+        message: 'Idea-stage assessments must use Founder Readiness.'
+      }, 422);
     }
     if (action === 'get_fixture_result' || action === 'grant_test_override') {
       return json(request, { success: false, action, status: 'not_found', message: 'QA-only capability is unavailable in production.' }, 404);

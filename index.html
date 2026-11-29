@@ -1001,18 +1001,6 @@ const assessmentForm=document.getElementById('assessmentForm');
 assessmentForm.addEventListener('input',function(event){markTriageStarted(event.target&&event.target.name?event.target.name:'form_input');},{once:true});
 assessmentForm.addEventListener('change',function(){const formData=new FormData(assessmentForm); const answeredQuestions=questions.filter(q=>formData.get(q.key)).length; if(answeredQuestions===questions.length)trackGalviEvent('galvitriage_questions_completed',{journey_step:'questions_completed'});});
 const organizationStage = assessmentForm.elements.namedItem('organization_stage');
-const founderIntakeNotice = document.createElement('p');
-founderIntakeNotice.setAttribute('role', 'status');
-founderIntakeNotice.textContent = 'Idea-stage founders use Founder Readiness. Production Founder intake is currently unavailable.';
-founderIntakeNotice.hidden = true;
-organizationStage.insertAdjacentElement('afterend', founderIntakeNotice);
-function updateFounderIntakeAvailability() {
-  const isIdea = organizationStage.value === 'Idea';
-  founderIntakeNotice.hidden = !isIdea;
-  document.getElementById('submitButton').disabled = isIdea;
-}
-organizationStage.addEventListener('change', updateFounderIntakeAvailability);
-updateFounderIntakeAvailability();
 assessmentForm.addEventListener('submit', async function(e){
   e.preventDefault();
   const form = e.target;

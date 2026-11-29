@@ -324,7 +324,42 @@ async function issuePreFounderSession(env,context){
   return {token,expires_at:expires};
 }
 
+async function enrollProductionFounder(env, key, input) {
+  if (input.consent !== true) throw new GVError('GV_CONSENT_REQUIRED', 'Care-processing consent is required.', 403);
+  const email = lower(input.email);
+  if (!emailValid(email) || email.endsWith('@example.invalid')) {
+    throw new GVError('GV_REQ_SCHEMA', 'A valid customer email is required.', 422);
+  }
+  const dimensions = normalizeDimensions(input.dimensions || {});
+  const founderId = newId('fdr'), contextId = newId('ctx'), ts = now();
+  // Enrollment creates a new record. An email address cannot claim an existing one.
+  const duplicate = await first(env.DB, 'SELECT founder_id FROM gv1_founders WHERE lower(email)=?', email);
+  if (duplicate) throw new GVError('GV_FOUNDER_RETURN_REQUIRED', 'Use your existing Founder return access to continue.', 409);
+  const founder = {founder_id:founderId, email, first_name:bounded(input.first_name,120), last_name:bounded(input.last_name,120)};
+  const context = {context_id:contextId, founder_id:founderId, lifecycle_state:'pre_founder', record_mode:'principal_only', venture_id:null, bmr_id:null};
+  const result = {
+    score_type:'founder_readiness', dimension_scores:dimensions,
+    overall_score:Math.round(Object.values(dimensions).reduce((sum,value)=>sum+value,0)/Object.keys(dimensions).length),
+    acuity_score:0, acuity_band:'green', rules_version:'galviengine_1_0_score_v1', protocol_version:'universal_business_health_v1',
+    generation_source:'rules'
+  };
+  const token = randomToken(), sessionHash = await hash(PREFOUNDER_SESSION_SCOPE, token);
+  const expires = new Date(Date.now()+8*60*60*1000).toISOString();
+  const requestId = `${contextId}:${key}`.slice(0,180);
+  const fingerprint = await hash('day7:prefounder-readiness', dimensions);
+  const db = env.DB;
+  await db.batch([
+    db.prepare("INSERT INTO gv1_founders(founder_id,first_name,last_name,email,consent_status,status,record_version,created_at,updated_at) VALUES(?,?,?,?,'pending','active',1,?,?)").bind(founderId,founder.first_name,founder.last_name,email,ts,ts),
+    db.prepare("INSERT INTO gv1_principal_contexts(context_id,founder_id,lifecycle_state,care_protocol,payer_type,record_mode,source,status,record_version,client_request_id,created_at,updated_at) VALUES(?,?,'pre_founder','founder_smb','self','principal_only','galvicare_day7_prefounder','active',1,?,?,?)").bind(contextId,founderId,requestId,ts,ts),
+    db.prepare("INSERT INTO gv1_consent_events(consent_id,founder_id,purpose,policy_version,status,actor_type,actor_id,effective_at,recorded_at,client_request_id,source) VALUES(?,?,'care_processing','day7_prefounder_customer_v1','granted','customer',?,?,?,?,'galvicare_day7_prefounder')").bind(newId('cns'),founderId,founderId,ts,ts,requestId),
+    ...['triage','vitals','score'].map(type=>db.prepare("INSERT INTO gv1_day2_intake_results(result_id,context_id,founder_id,result_type,score_type,payload_json,rules_version,protocol_version,request_fingerprint,client_request_id,created_at) VALUES(?,?,?,?,'founder_readiness',?,?,?,?,?,?)").bind(newId('res'),contextId,founderId,type,JSON.stringify({...result,product:{triage:'GalviTriage',vitals:'GalviVitals',score:'GalviScore'}[type]}),result.rules_version,result.protocol_version,fingerprint,requestId,ts)),
+    db.prepare('INSERT INTO gv1_prefounder_sessions(session_hash,context_id,founder_id,expires_at,created_at,last_used_at) VALUES(?,?,?,?,?,?)').bind(sessionHash,contextId,founderId,expires,ts,ts)
+  ]);
+  return {principal:founder,context,vitals:result,score:result,customer_session:{token,expires_at:expires},manual_repair:'NO'};
+}
+
 async function bootstrapPreFounder(request,env,ctx,key,input){
+  if (ctx.environment === 'production') return enrollProductionFounder(env,key,input);
   if(!['qa','local'].includes(ctx.environment)) throw new GVError('GV_DAY7_PREFOUNDER_BOOTSTRAP_QA_ONLY','Pre-Founder release bootstrap is enabled on the controlled QA candidate only.',404);
   const dims=normalizeDimensions(input.dimensions||{}),founder=await ensureNormalFounder(env,input),context=await ensurePreFounderContext(env,founder,`${key}:context`);
   if(context.venture_id!==null||context.bmr_id!==null)throw new GVError('GV_PREFOUNDER_FAKE_VENTURE','Pre-Founder bootstrap must remain principal-only.',409);
