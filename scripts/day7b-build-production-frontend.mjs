@@ -34,7 +34,7 @@ if (!PRESTRIPE) {
 }
 
 const links = PRESTRIPE ? placeholders : approved;
-let html = readFileSync('index.html', 'utf8');
+let html = readFileSync('index.html', 'utf8').replace(/\r\n/g, '\n');
 
 const sourceEndpoint = /^const GALVICARE_INTAKE_ENDPOINT = '(?:https:\/\/galvicare-triage-intake\.mrgalvipro\.workers\.dev|https:\/\/galvicare-0-5-production\.mrgalvipro\.workers\.dev)';$/m;
 const replacements = [
@@ -71,6 +71,73 @@ for (const [from, to, canonical] of replacements) {
     process.exit(3);
   }
   html = html.replace(source, to);
+}
+
+function replaceCustomerFlow(anchor, replacement) {
+  if (html.split(anchor).length !== 2) {
+    throw new Error(`Expected one production customer flow anchor: ${anchor}`);
+  }
+  html = html.replace(anchor, replacement);
+}
+
+replaceCustomerFlow(
+  "if(!response.ok||!result.success)throw new Error(result.message||result.error||'Worker request failed'); return result;",
+  `const paidOutput = ['get_or_generate_galvisight', 'get_or_generate_galvipath'].includes(body.action);
+  if (paidOutput && response.status === 402 && result.status === 'locked' && result.payment_required === true) {
+    return result;
+  }
+  if(!response.ok||!result.success)throw new Error(result.message||result.error||'Worker request failed'); return result;`
+);
+
+for (const [product, render] of [['Sight', 'showSight'], ['Path', 'showGalviPath']]) {
+  replaceCustomerFlow(
+    `function ${render}(){`,
+    `function ${render}({ openCheckoutIfLocked = false } = {}){`
+  );
+  replaceCustomerFlow(
+    `if(responseStatus==='locked'){\n          if(stateMessage) stateMessage.textContent='Galvi${product}`,
+    `if(responseStatus==='locked'){\n          if(openCheckoutIfLocked){ showGalvi${product}Paywall(); return false; }\n          if(stateMessage) stateMessage.textContent='Galvi${product}`
+  );
+  const button = `el('continue-galvi${product.toLowerCase()}')?.addEventListener('click',`;
+  replaceCustomerFlow(`${button}function(){`, `${button}async function(){`);
+  replaceCustomerFlow(
+    `        showGalvi${product}Paywall();\n      } finally {`,
+    `        await ${render}({openCheckoutIfLocked:true});\n      } finally {`
+  );
+}
+
+replaceCustomerFlow(
+  '<button id="print-galvisight"',
+  '<button id="galvisight-previous-output" class="secondary-button" type="button">Back to GalviShot™</button>\n        <button id="print-galvisight"'
+);
+replaceCustomerFlow(
+  "el('galvisight-back-galvishot')?.addEventListener('click',requestResult);",
+  "el('galvisight-back-galvishot')?.addEventListener('click',requestResult);\n    el('galvisight-previous-output')?.addEventListener('click',requestResult);"
+);
+replaceCustomerFlow('if(result.support_recommendation){', `const navigationRow=document.createElement('div');
+      navigationRow.className='button-row';
+      const previousOutput=document.createElement('button');
+      previousOutput.type='button';
+      previousOutput.className='secondary-button';
+      previousOutput.textContent='Back to GalviSight™';
+      previousOutput.addEventListener('click',()=>{ void showSight(); });
+      navigationRow.appendChild(previousOutput);
+      panel.appendChild(navigationRow);
+      if(result.support_recommendation){`);
+
+for (const file of ['day4-galvichart-browser.js', 'day5-customer-active-care.js']) {
+  let adapter = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  const base = "const BASE='https://galvivault-p0-day1-qa.mrgalvipro.workers.dev';";
+  if (adapter.split(base).length !== 2) throw new Error(`Missing API anchor in ${file}`);
+  adapter = adapter.replace(base, `const BASE='${PROD_ENDPOINT}';`);
+  if (file === 'day4-galvichart-browser.js') {
+    const bootstrap = 'await context();';
+    if (adapter.split(bootstrap).length !== 4) throw new Error('Unexpected Chart bootstrap call sites');
+    // Production resolves the record from the already-linked customer session.
+    adapter = adapter.replaceAll(bootstrap, '');
+  }
+  if (html.split('</body>').length !== 2) throw new Error('Expected one customer script insertion point');
+  html = html.replace('</body>', () => `<script>\n${adapter}\n</script>\n</body>`);
 }
 
 html = html.replace('</head>', `<style id="day7b-production-hardening">\n[id$="-qa-override"], #qa-ribbon, .qa-ribbon, [data-qa-only="true"] { display:none !important; }\n</style>\n</head>`);

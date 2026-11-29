@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "galvivault-day8-qa",
+  "main": "worker/day8-commercial-entry.js",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./clinician-portal",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "vars": {
+    "ENVIRONMENT": "qa",
+    "API_VERSION": "v1",
+    "MIN_SCHEMA_VERSION": "0006",
+    "BUSINESS_PHYSICIAN_EMAIL": "galvipro@outlook.com",
+    "BUSINESS_PHYSICIAN_ENROLLMENT_HASH": "yO5Kcg31WykJ3OK30rVmUIwfjwI693_ceZkW_1CpbcA",
+    "GALVICARE_CUSTOMER_URL": "https://galvicare-0-5-qa.mrgalvipro.workers.dev/#galvitriage",
+    "DAY7_BUSINESS_HEALTH_MEMBERSHIP": "server_governed_beta_v1",
+    "DAY7_CUSTOMER_ACCESS": "business_physician_queue_only_v1",
+    "DAY7_COMMERCIAL_SCHEMA": "D7A4",
+    "DAY7_TREATMENT_FULFILLMENT_AUTHORITY": "systeme_public_api_v1",
+    "DAY7_TREATMENT_PLAN_ORCHESTRATOR": "galvivault_multi_sprint_v1",
+    "DAY7_FOUNDER_SHOT": "governed_founder_mri_v1",
+    "GALVIBOARD_SCHEMA": "galviboard_1_0_executive_control_tower_v1",
+    "GALVIBOARD_AUTHORITY": "read_only_galvivault_projection_v1",
+    "ALLOWED_ORIGINS": "https://galvivault-day8-qa.mrgalvipro.workers.dev,https://clinician-qa.galvipro.com,http://localhost:8788"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "galvivault-0-5-qa",
+      "database_id": "cdf9042b-ab09-498a-ac66-010b6cce47d4"
+    }
+  ]
+}

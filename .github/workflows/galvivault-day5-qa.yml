@@ -2,6 +2,30 @@ name: GalviVault Day 5 QA Governed Care
 
 on:
   workflow_dispatch:
+  push:
+    branches: [qa-revamped-galvicare-0-5]
+    paths:
+      - worker/day5-entry.js
+      - worker/day5-core-entry.js
+      - worker/day5-common.js
+      - worker/routes/care.js
+      - worker/domain/care-service.js
+      - worker/domain/day5-active-care-service.js
+      - worker/domain/day5-treatment-service.js
+      - worker/domain/day5-timeline-service.js
+      - worker/domain/day5-projection-service.js
+      - worker/repositories/care-repository.js
+      - migrations/day1/0005_day5_governed_care.sql
+      - migrations/day1/0006_day5_active_care_loop.sql
+      - migrations/day1/0007_day5_treatment_contract.sql
+      - migrations/day1/0590_day5_active_care_ledger_reconcile.sql
+      - tests/day5-care.test.mjs
+      - tests/day5-active-care.test.mjs
+      - scripts/day5-deployed-e2e.mjs
+      - scripts/day5-codex-bootstrap.sh
+      - wrangler.day5.json
+      - package.json
+      - .github/workflows/galvivault-day5-qa.yml
 
 permissions:
   contents: read
@@ -14,22 +38,41 @@ env:
   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
   DAY5_QA_URL: https://galvivault-p0-day1-qa.mrgalvipro.workers.dev
+  QA_WORKER_NAME: galvivault-p0-day1-qa
+  SIGNED_DAY4_SHA: 4a492d5766fb964b103ed8dcf37a130e9e7d4e3a
+  SIGNED_DAY4_WORKER_VERSION_ID: 6638ff9a-07b6-4392-9110-d032a61969d0
 
 jobs:
   day5-gate-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     environment: qa
     steps:
-      - name: Checkout exact QA candidate
+      - name: Checkout exact existing QA candidate
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: P0 exact-ref and Day 4 ancestry proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "mrgalvipro/galvitriage"
+          test "$GITHUB_REF_NAME" = "qa-revamped-galvicare-0-5"
+          test "$(git branch --show-current)" != "work"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$SIGNED_DAY4_SHA" "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          echo "PASS: existing QA ref only; work/main/new branch are not release dependencies."
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Install repository dependencies
+        run: npm ci --ignore-scripts || npm install --ignore-scripts
 
       - name: Generate QA-only Stripe replay key
         shell: bash
@@ -37,57 +80,97 @@ jobs:
           set -euo pipefail
           echo "STRIPE_WEBHOOK_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
-      - name: Prove QA-only configuration
+      - name: Prove QA-only configuration and governed-AI secret
+        shell: bash
         run: |
-          node -e "const w=require('./wrangler.day5.json'); if(w.name!=='galvivault-p0-day1-qa'||w.main!=='worker/day5-entry.js'||w.vars.ENVIRONMENT!=='qa'||w.vars.MIN_SCHEMA_VERSION!=='0005'||w.d1_databases?.[0]?.binding!=='DB'||w.d1_databases?.[0]?.database_name!=='galvivault-0-5-qa'||w.d1_databases?.[0]?.database_id!=='cdf9042b-ab09-498a-ac66-010b6cce47d4') process.exit(1)"
+          set -euo pipefail
+          node -e "const w=require('./wrangler.day5.json'); if(w.name!=='galvivault-p0-day1-qa'||w.main!=='worker/day5-entry.js'||w.vars.ENVIRONMENT!=='qa'||w.vars.MIN_SCHEMA_VERSION!=='D5A2'||w.vars.AI_ENABLED!=='true'||w.vars.DAY5_ACTIVE_CARE_SCHEMA!=='v1'||w.vars.DAY5_TREATMENT_CONTRACT!=='evidence_bound_v1'||w.d1_databases?.[0]?.binding!=='DB'||w.d1_databases?.[0]?.database_name!=='galvivault-0-5-qa'||w.d1_databases?.[0]?.database_id!=='cdf9042b-ab09-498a-ac66-010b6cce47d4') process.exit(1)"
           test ! -e wrangler.production.day5.json
+          npx --yes wrangler@4.120.0 secret list --config wrangler.day5.json > /tmp/day5-secrets.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const p=JSON.parse(fs.readFileSync('/tmp/day5-secrets.json','utf8'));
+          if(!Array.isArray(p)||!p.some(x=>x?.name==='OPENAI_API_KEY')) throw new Error('OPENAI_API_KEY missing on existing QA Worker.');
+          NODE
 
-      - name: Day 5 local contract and regression gate
+      - name: Day 5 local contract and inherited regression gate
         run: npm run day5:gate
 
-      - name: Inspect canonical Day 5 migration ledger
+      - name: Inspect canonical Day 5 schema and shared migration ledger
+        shell: bash
         run: |
-          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --command "SELECT migration_id,name,environment,checksum FROM gv1_schema_migrations WHERE migration_id='0005';" | tee day5-migration-before.txt
+          set -euo pipefail
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --command "SELECT migration_id,name,environment,checksum FROM gv1_schema_migrations WHERE name IN ('day5_governed_care_v1','day5_active_care_loop_v1','day5_treatment_contract_v1') OR migration_id IN ('0006','0007') ORDER BY migration_id;" | tee day5-migration-before.txt
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --command "SELECT COUNT(*) AS active_table FROM sqlite_master WHERE type='table' AND name='gv1_finding_decisions'; SELECT COUNT(*) AS treatment_column FROM pragma_table_info('gv1_treatment_plans') WHERE name='brief_fingerprint';" | tee day5-schema-before.txt
 
-      - name: Apply only Day 5 migration when absent
+      - name: Reconcile Day 5 active-care schema without replaying applied ALTERs
+        shell: bash
         run: |
-          if grep -q "day5_governed_care_v1" day5-migration-before.txt; then
-            echo "Migration 0005 already complete."
-          else
-            npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --file migrations/day1/0005_day5_governed_care.sql
+          set -euo pipefail
+          if ! grep -q '"active_table": 1' day5-schema-before.txt; then
+            npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --file migrations/day1/0006_day5_active_care_loop.sql
           fi
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --command "SELECT COUNT(*) AS treatment_column FROM pragma_table_info('gv1_treatment_plans') WHERE name='brief_fingerprint';" > /tmp/day5-treatment-column.txt
+          if ! grep -q '"treatment_column": 1' /tmp/day5-treatment-column.txt; then
+            npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --file migrations/day1/0007_day5_treatment_contract.sql
+          fi
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --file migrations/day1/0590_day5_active_care_ledger_reconcile.sql
 
       - name: Capture direct remote D1 schema assertions
+        shell: bash
         run: |
-          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --command "SELECT migration_id,name,environment,checksum FROM gv1_schema_migrations WHERE migration_id='0005';" | tee day5-d1-migration.txt
-          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --command "SELECT type,name FROM sqlite_master WHERE name IN ('idx_recommendations_bmr','idx_treatment_plans_bmr','idx_treatment_events_plan','idx_outcomes_bmr','idx_feedback_target','idx_adapter_status','trg_gv1_treatment_events_no_update','trg_gv1_treatment_events_no_delete') ORDER BY type,name;" | tee day5-d1-schema.txt
+          set -euo pipefail
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --command "SELECT migration_id,name,environment,checksum FROM gv1_schema_migrations WHERE name IN ('day5_governed_care_v1','day5_active_care_loop_v1','day5_treatment_contract_v1') ORDER BY migration_id;" | tee day5-d1-migration.txt
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --command "SELECT type,name FROM sqlite_master WHERE name IN ('idx_recommendations_bmr','idx_treatment_plans_bmr','idx_treatment_events_plan','idx_outcomes_bmr','idx_feedback_target','idx_adapter_status','idx_finding_decisions_bmr_finding','idx_galvirx_bmr_plan','idx_galviaudit_bmr_status','idx_referrals_bmr_status','idx_checkins_bmr_plan','idx_milestones_bmr_plan','idx_reassessments_bmr_plan','idx_treatment_plans_bmr_group_version','trg_gv1_treatment_events_no_update','trg_gv1_treatment_events_no_delete') ORDER BY type,name;" | tee day5-d1-schema.txt
           grep -q "day5_governed_care_v1" day5-d1-migration.txt
-          grep -q "idx_recommendations_bmr" day5-d1-schema.txt
-          grep -q "idx_treatment_plans_bmr" day5-d1-schema.txt
-          grep -q "idx_treatment_events_plan" day5-d1-schema.txt
-          grep -q "idx_outcomes_bmr" day5-d1-schema.txt
-          grep -q "idx_feedback_target" day5-d1-schema.txt
-          grep -q "idx_adapter_status" day5-d1-schema.txt
-          grep -q "trg_gv1_treatment_events_no_update" day5-d1-schema.txt
-          grep -q "trg_gv1_treatment_events_no_delete" day5-d1-schema.txt
+          grep -q "day5_active_care_loop_v1" day5-d1-migration.txt
+          grep -q "day5_treatment_contract_v1" day5-d1-migration.txt
+          grep -q '"migration_id": "D5A1"' day5-d1-migration.txt
+          grep -q '"migration_id": "D5A2"' day5-d1-migration.txt
+          for key in idx_recommendations_bmr idx_treatment_plans_bmr idx_treatment_events_plan idx_outcomes_bmr idx_feedback_target idx_adapter_status idx_finding_decisions_bmr_finding idx_galvirx_bmr_plan idx_galviaudit_bmr_status idx_referrals_bmr_status idx_checkins_bmr_plan idx_milestones_bmr_plan idx_reassessments_bmr_plan idx_treatment_plans_bmr_group_version trg_gv1_treatment_events_no_update trg_gv1_treatment_events_no_delete; do grep -q "$key" day5-d1-schema.txt; done
 
-      - name: Deploy cumulative Day 5 QA Worker
-        run: npx --yes wrangler@4.120.0 deploy --config wrangler.day5.json --var STRIPE_WEBHOOK_SECRET:$STRIPE_WEBHOOK_SECRET | tee day5-deploy.txt
+      - name: Deploy exact-SHA cumulative Day 5 QA Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.120.0 deploy --config wrangler.day5.json \
+            --var STRIPE_WEBHOOK_SECRET:$STRIPE_WEBHOOK_SECRET \
+            --var COMMIT_SHA:$GITHUB_SHA | tee day5-deploy.txt
+          VERSION_ID=$(sed -nE 's/.*(Current|Worker) Version ID: ([0-9a-f-]+).*/\2/p' day5-deploy.txt | tail -1)
+          if test -z "$VERSION_ID"; then
+            npx --yes wrangler@4.120.0 versions list --name "$QA_WORKER_NAME" --config wrangler.day5.json --json > /tmp/day5-versions.json
+            VERSION_ID=$(node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const v=JSON.parse(fs.readFileSync('/tmp/day5-versions.json','utf8'));
+          const rows=Array.isArray(v)?v:[];
+          rows.sort((a,b)=>Date.parse(b.created_on||b.created_at||0)-Date.parse(a.created_on||a.created_at||0));
+          console.log(rows[0]?.id||rows[0]?.version_id||'');
+          NODE
+            )
+          fi
+          test -n "$VERSION_ID"
+          echo "DAY5_WORKER_VERSION_ID=$VERSION_ID" >> "$GITHUB_ENV"
+          echo "$VERSION_ID" > day5-worker-version-id.txt
 
       - name: Wait for Worker convergence
         run: sleep 12
 
-      - name: Verify deployed Day 5 readiness
+      - name: Verify deployed Day 5 readiness, exact SHA, and inherited governed AI
+        shell: bash
         run: |
-          curl --fail --silent --show-error "$DAY5_QA_URL/health" | tee day5-health.json
-          curl --fail --silent --show-error "$DAY5_QA_URL/ready" | tee day5-ready.json
-          curl --fail --silent --show-error "$DAY5_QA_URL/api/v1/day5/readiness" | tee day5-readiness.json
+          set -euo pipefail
+          curl --fail --silent --show-error -H 'Cache-Control: no-cache' "$DAY5_QA_URL/health?sha=$GITHUB_SHA" | tee day5-health.json
+          curl --fail --silent --show-error -H 'Cache-Control: no-cache' "$DAY5_QA_URL/ready?sha=$GITHUB_SHA" | tee day5-ready.json
+          curl --fail --silent --show-error -H 'Cache-Control: no-cache' "$DAY5_QA_URL/api/v1/day5/readiness?sha=$GITHUB_SHA" | tee day5-readiness.json
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
+          const h=JSON.parse(fs.readFileSync('day5-health.json','utf8'));
           const r=JSON.parse(fs.readFileSync('day5-readiness.json','utf8'));
-          if(!r.success||r.environment!=='qa'||!r.data?.ready||r.data?.current_schema_version!=='0005'||r.data?.required_schema_version!=='0005'){
-            console.error(r); process.exit(1);
-          }
+          const c=h?.data?.capabilities||{};
+          if(h?.success!==true||h?.data?.commit_sha!==process.env.GITHUB_SHA||h?.data?.release_version!=='galvicare_1_0_day4') throw new Error('Exact inherited Day 4 runtime proof failed.');
+          if(c.galvichart_1_0!==true||c.secure_return_same_record!==true||c.day3_closed_loop_inherited!==true) throw new Error('Day 4 Chart/secure-return inheritance failed.');
+          if(c.governed_ai!==true||c.provider_configured!==true||c.responses_api_server_side!==true) throw new Error('Governed OpenAI capability regressed in Day 5 runtime.');
+          if(!r.success||r.environment!=='qa'||!r.data?.ready||r.data?.current_schema_version!=='D5A2'||r.data?.required_schema_version!=='D5A2'||r.data?.active_care_contract!=='v1'||r.data?.treatment_contract!=='evidence_bound_v1'||r.data?.inherited_runtime!=='galvicare_1_0_day4') throw new Error('Day 5 active-care readiness failed.');
           NODE
 
       - name: Execute deployed Day 5 BLOCK and Human E2E evidence
@@ -96,27 +179,91 @@ jobs:
       - name: Final Day 1-Day 4 affected regression
         run: npm run day5:regression
 
-      - name: Prove Production and GalviCare runtime files were not changed by Day 5 evidence harness
+      - name: Prove Production and GalviCare runtime files were not changed
         run: |
-          git diff --exit-code HEAD^ HEAD -- worker/production-entry.js wrangler.production.jsonc index.html day7d-browser-customer-intelligence.js qa-frontend-worker.js || {
-            echo 'Unexpected Production/GalviCare runtime change detected in final Day 5 evidence commit.' >&2
+          git diff --exit-code "$SIGNED_DAY4_SHA" "$GITHUB_SHA" -- worker/production-entry.js wrangler.production.jsonc index.html day7d-browser-customer-intelligence.js qa-frontend-worker.js || {
+            echo 'Unexpected Production/GalviCare baseline runtime change detected in Day 5 candidate.' >&2
             exit 1
           }
+
+      - name: Rehearse non-destructive rollback to exact signed Day 4 Worker version
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.120.0 versions deploy \
+            --name "$QA_WORKER_NAME" \
+            --version-id "$SIGNED_DAY4_WORKER_VERSION_ID" \
+            --percentage 100 \
+            --message "Day 5 rollback rehearsal to signed Day 4 $SIGNED_DAY4_SHA" \
+            --config wrangler.day5.json -y
+          sleep 10
+          curl --fail --silent --show-error -H 'Cache-Control: no-cache' "$DAY5_QA_URL/health?rollback=$GITHUB_SHA" | tee day5-rollback-day4-health.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const h=JSON.parse(fs.readFileSync('day5-rollback-day4-health.json','utf8'));
+          if(h?.success!==true||h?.data?.commit_sha!==process.env.SIGNED_DAY4_SHA||h?.data?.release_version!=='galvicare_1_0_day4') throw new Error('Day 4 rollback runtime identity failed.');
+          const c=h?.data?.capabilities||{};
+          if(c.galvichart_1_0!==true||c.secure_return_same_record!==true||c.day3_closed_loop_inherited!==true) throw new Error('Day 1-4 smoke failed after rollback.');
+          NODE
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day5.json --command "SELECT migration_id,name FROM gv1_schema_migrations WHERE name IN ('day5_governed_care_v1','day5_active_care_loop_v1','day5_treatment_contract_v1') ORDER BY migration_id; SELECT COUNT(*) AS treatment_plan_count FROM gv1_treatment_plans; SELECT COUNT(*) AS active_care_object_count FROM gv1_finding_decisions;" | tee day5-rollback-d1.txt
+          grep -q "day5_treatment_contract_v1" day5-rollback-d1.txt
+
+      - name: Restore exact Day 5 candidate after rollback rehearsal
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.120.0 versions deploy \
+            --name "$QA_WORKER_NAME" \
+            --version-id "$DAY5_WORKER_VERSION_ID" \
+            --percentage 100 \
+            --message "Restore Day 5 exact SHA $GITHUB_SHA after rollback rehearsal" \
+            --config wrangler.day5.json -y
+          rm -f day5-restore-health.json day5-restore-readiness.json
+          ready=0
+          for attempt in 1 2 3 4 5 6; do
+            sleep 10
+            if curl --fail --silent --show-error -H 'Cache-Control: no-cache' "$DAY5_QA_URL/health?restore=$GITHUB_SHA&attempt=$attempt" -o /tmp/day5-restore-health.json && \
+               curl --fail --silent --show-error -H 'Cache-Control: no-cache' "$DAY5_QA_URL/api/v1/day5/readiness?restore=$GITHUB_SHA&attempt=$attempt" -o /tmp/day5-restore-readiness.json; then
+              if node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const h=JSON.parse(fs.readFileSync('/tmp/day5-restore-health.json','utf8'));
+          const r=JSON.parse(fs.readFileSync('/tmp/day5-restore-readiness.json','utf8'));
+          if(h?.success!==true||h?.data?.commit_sha!==process.env.GITHUB_SHA) process.exit(1);
+          if(r?.success!==true||r?.data?.ready!==true||r?.data?.current_schema_version!=='D5A2') process.exit(1);
+          NODE
+              then
+                cp /tmp/day5-restore-health.json day5-restore-health.json
+                cp /tmp/day5-restore-readiness.json day5-restore-readiness.json
+                ready=1
+                break
+              fi
+            fi
+            echo "Day 5 restore not converged yet (attempt $attempt/6)."
+          done
+          test "$ready" = "1"
+          cat day5-restore-health.json
+          cat day5-restore-readiness.json
 
       - name: Upload Day 5 hosted evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: galvivault-day5-hosted-evidence-${{ github.sha }}
+          name: galvicare-day5-hosted-evidence-${{ github.sha }}
           path: |
             day5-migration-before.txt
+            day5-schema-before.txt
             day5-d1-migration.txt
             day5-d1-schema.txt
             day5-deploy.txt
+            day5-worker-version-id.txt
             day5-health.json
             day5-ready.json
             day5-readiness.json
             day5-deployed-e2e-console.txt
+            day5-rollback-day4-health.json
+            day5-rollback-d1.txt
+            day5-restore-health.json
+            day5-restore-readiness.json
             release-evidence/day5-runtime/deployed-e2e.json
             release-evidence/day5-runtime/deployed-e2e.txt
           if-no-files-found: warn

@@ -1,5 +1,6 @@
 import day7aWorker from './worker.js';
 import galviVaultWorker from './day5-entry.js';
+import founderWorker from './day7-customer-entry.js';
 
 const PRODUCTION_ORIGINS = new Set([
   'https://www.galvipro.com',
@@ -38,7 +39,7 @@ function corsHeaders(request) {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Idempotency-Key, X-Correlation-Id, X-Galvi-Role, X-Galvi-Actor-Id, X-GalviVault-Actor-Id, X-GalviVault-Actor-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Idempotency-Key, X-Correlation-Id, X-Galvi-Role, X-Galvi-Actor-Id, X-GalviVault-Actor-Id, X-GalviVault-Actor-Type, Cache-Control, X-Galvi-Day3-Session',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin'
   };
@@ -133,8 +134,8 @@ async function upsertHubSpotContact(env, payload) {
   });
   return { attempted: true, success: true, status: 'created', contact_id: contact.id, adapter: HUBSPOT_ADAPTER_MARKER };
 }
-async function delegateGalviVault(request, env, ctx) {
-  const response = await galviVaultWorker.fetch(request, productionEnv(env, request), ctx);
+async function delegateGalviVault(request, env, ctx, worker = galviVaultWorker) {
+  const response = await worker.fetch(request, productionEnv(env, request), ctx);
   const headers = new Headers(response.headers);
   headers.delete('Access-Control-Allow-Origin');
   headers.delete('Access-Control-Allow-Credentials');
@@ -197,6 +198,15 @@ export default {
       return new Response(null, { status: 204, headers: commonHeaders(request) });
     }
     if (forbiddenOrigin(request)) return json(request, { success: false, status: 'forbidden_origin' }, 403);
+    const founderPath = pathname.replace(/\/+$/, '');
+    const founderProjection = request.method === 'GET' && founderPath === '/api/v1/day7/prefounder/projection';
+    const founderCareEvent = request.method === 'POST' && founderPath === '/api/v1/day7/prefounder/care-events';
+    if (founderProjection || founderCareEvent) {
+      if (!request.headers.get('X-Galvi-Day3-Session')?.trim()) {
+        return json(request, { success: false, error: { code: 'GV_AUTH_REQUIRED', message: 'An authenticated Founder session is required.' } }, 401);
+      }
+      return delegateGalviVault(request, env, ctx, founderWorker);
+    }
     if (pathname === '/ready' || pathname.startsWith('/api/v1/')) return delegateGalviVault(request, env, ctx);
     if (request.method === 'GET' && (pathname === '/' || pathname === '/health')) {
       return json(request, {
