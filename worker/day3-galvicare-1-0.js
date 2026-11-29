@@ -42,7 +42,7 @@ function cfg(env) {
   const environment = clean(env?.ENVIRONMENT).toLowerCase();
   const fixtureMode = clean(env?.FIXTURE_MODE).toLowerCase() === 'true';
   const aiFlag = clean(env?.AI_ENABLED).toLowerCase() === 'true';
-  const model = clean(env?.OPENAI_MODEL_QA);
+  const model = clean(environment === 'production' ? env?.OPENAI_MODEL_PRODUCTION : env?.OPENAI_MODEL_QA);
   const providerMock = fixtureMode && typeof env?.DAY3_PROVIDER_MOCK === 'function' ? env.DAY3_PROVIDER_MOCK : null;
   const providerConfigured = Boolean((clean(env?.OPENAI_API_KEY) && model) || (providerMock && model));
   return {
@@ -146,12 +146,12 @@ function gate(config) {
   }
 }
 
-async function requireSchema(config) {
-  gate(config);
+async function requireSchema(config, productionSight = false) {
+  if (!productionSight) gate(config);
   const row = await first(config.db,
     'SELECT migration_id,environment FROM gv1_schema_migrations WHERE migration_id=?',
     GALVICARE_SCHEMA);
-  if (row?.environment !== 'qa') {
+  if (row?.environment !== (productionSight ? 'production' : 'qa')) {
     throw new Day3Error('GV_DAY3_SCHEMA_OUTDATED', 'GalviCare 1.0 Day 3 schema is unavailable.', 503);
   }
 }
@@ -192,7 +192,9 @@ async function canonicalContext(config, actorState, contextId) {
     JOIN gv1_founders f ON f.founder_id=c.founder_id
     WHERE c.context_id=?`, contextId);
   if (!context) throw new Day3Error('GV_NOT_FOUND', 'Principal context not found.', 404);
-  if (actorState.role !== 'business_physician' && clean(context.email).toLowerCase() !== actorState.email) {
+  if (actorState.role !== 'business_physician' && (actorState.founderId
+    ? context.founder_id !== actorState.founderId
+    : clean(context.email).toLowerCase() !== actorState.email)) {
     throw new Day3Error('GV_AUTH_FORBIDDEN', 'Record access denied.', 403);
   }
   return context;
@@ -887,13 +889,17 @@ async function auditRejection(config, context, generationId, correlation, code) 
   }
 }
 
-async function handleReason(request, env, config, correlation, origin, forcedTask = null) {
-  await requireSchema(config);
-  const actorState = actor(request, config);
+async function handleReason(request, env, config, correlation, origin, forcedTask = null, authorizedScope = null) {
+  await requireSchema(config, Boolean(authorizedScope));
+  const actorState = authorizedScope || actor(request, config);
   const input = await readJson(request);
   const task = forcedTask || clean(input.task);
   if (!TASKS.has(task)) throw new Day3Error('GV_DAY3_TASK_INVALID', 'The requested reasoning task is not allowed.', 422);
-  const context = await canonicalContext(config, actorState, input.context_id);
+  const context = await canonicalContext(config, actorState, authorizedScope?.contextId ?? input.context_id);
+  if (authorizedScope && (context.founder_id !== authorizedScope.founderId ||
+      (input.context_id && input.context_id !== context.context_id))) {
+    throw new Day3Error('GV_AUTH_FORBIDDEN', 'Record access denied.', 403);
+  }
   await requireConsent(config, context);
   const stage = clean(input.current_stage || stageForTask(task));
   if (!STAGES.has(stage) || stage !== stageForTask(task)) {
@@ -1261,5 +1267,21 @@ const worker = {
     }
   }
 };
+
+export async function productionGovernedSight(request, env, { founderId, contextId }) {
+  const config = cfg(env);
+  const correlation = correlationId(request);
+  const origin = originState(request, config);
+  try {
+    if (config.environment !== 'production' || config.fixtureMode || !origin.allowed ||
+        !founderId || !contextId) {
+      throw new Day3Error('GV_AUTH_FORBIDDEN', 'Production GalviSight access denied.', 403);
+    }
+    return await handleReason(request, env, config, correlation, origin, 'synthesize_evidence',
+      { role: 'customer', raw: `customer:${founderId}`, founderId, contextId });
+  } catch (error) {
+    return fail(config, correlation, origin, error);
+  }
+}
 
 export default worker;

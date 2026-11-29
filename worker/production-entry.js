@@ -1,3 +1,4 @@
+import { productionGovernedSight } from './day3-galvicare-1-0.js';
 import day7aWorker from './worker.js';
 import galviVaultWorker from './day5-entry.js';
 import founderWorker from './day7-customer-entry.js';
@@ -198,6 +199,31 @@ export default {
       return new Response(null, { status: 204, headers: commonHeaders(request) });
     }
     if (forbiddenOrigin(request)) return json(request, { success: false, status: 'forbidden_origin' }, 403);
+    if (request.method === 'POST' && pathname.replace(/\/+$/, '') === '/api/v1/day3/sight') {
+      const sessionId = request.headers.get('X-Galvi-Day3-Session')?.trim();
+      if (!sessionId) return json(request, { success: false, error: { code: 'GV_AUTH_REQUIRED' } }, 401);
+      const chartUrl = new URL('/api/v1/day4/chart', request.url);
+      const chartRequest = new Request(chartUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Galvi-Day3-Session': sessionId },
+        body: '{}'
+      });
+      const chart = await delegateGalviVault(chartRequest, env, ctx);
+      const record = (await chart.json().catch(() => null))?.data;
+      if (!chart.ok || !record?.activated || !record.principal_id || !record.context_id) {
+        return json(request, { success: false, error: { code: 'GV_AUTH_FORBIDDEN' } }, 403);
+      }
+      const paid = await env.DB.prepare(`SELECT 1 AS entitled WHERE
+        EXISTS (SELECT 1 FROM entitlements WHERE session_id=? AND product='GalviSight'
+          AND lower(entitlement_status) IN ('active','paid','granted'))
+        OR EXISTS (SELECT 1 FROM payments WHERE session_id=? AND product='GalviSight'
+          AND lower(payment_status) IN ('paid','succeeded','complete'))`).bind(sessionId, sessionId).first();
+      if (!paid?.entitled) return json(request, { success: false, status: 'locked', payment_required: true }, 402);
+      return productionGovernedSight(request, productionEnv(env, request), {
+        founderId: record.principal_id,
+        contextId: record.context_id
+      });
+    }
     const founderPath = pathname.replace(/\/+$/, '');
     const founderProjection = request.method === 'GET' && founderPath === '/api/v1/day7/prefounder/projection';
     const founderCareEvent = request.method === 'POST' && founderPath === '/api/v1/day7/prefounder/care-events';
