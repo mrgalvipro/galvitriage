@@ -218,7 +218,7 @@ if (!PRESTRIPE) {
 }
 
 const output = PRESTRIPE ? 'index.production.prestripe.html' : 'index.production.html';
-writeFileSync(output, html, 'utf8');
+writeFileSync(output, html.replace(/[ \t]+$/gm, ''), 'utf8');
 console.log(PRESTRIPE
   ? `PASS — ${output} generated with Production Worker, QA controls hidden, TEST Stripe links removed, and four explicit LIVE-link placeholders.`
   : `PASS — ${output} generated with Production Worker, four approved Stripe LIVE links, and QA UI controls hidden.`);
