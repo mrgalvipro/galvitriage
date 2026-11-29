@@ -244,7 +244,17 @@ export default {
     if (['GET', 'HEAD'].includes(request.method) && pathname.startsWith('/operator/')) {
       const assetUrl = new URL(request.url);
       assetUrl.pathname = pathname.slice('/operator'.length);
-      return operatorWorker.fetch(new Request(assetUrl, request), productionEnv(env, request), ctx);
+      const asset = await operatorWorker.fetch(new Request(assetUrl, request), productionEnv(env, request), ctx);
+      if (request.method !== 'GET' || !asset.ok || !asset.headers.get('Content-Type')?.startsWith('text/html')) {
+        return asset;
+      }
+      const title = assetUrl.pathname === '/galviboard.html'
+        ? 'GalviBoard™ | Production'
+        : 'GalviStudio Production Operator Workspace';
+      return new HTMLRewriter()
+        .on('title', { element: element => element.setInnerContent(title) })
+        .on('header .qa', { element: element => element.setInnerContent('PRODUCTION') })
+        .transform(asset);
     }
     if (pathname.startsWith('/api/v1/operator/') || pathname.startsWith('/api/v1/day7/clinician/')) {
       return delegateGalviVault(request, env, ctx, operatorWorker);
