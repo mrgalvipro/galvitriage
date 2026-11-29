@@ -92,7 +92,8 @@ function mountFounderReturn(inputForm) {
   panel.innerHTML = '<summary>Returning Patient? Sign in to your Founder record</summary>'
     + '<form><label>Email <input name="email" type="email" autocomplete="username" required></label>'
     + '<label>Password <input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>'
-    + '<button type="submit">Sign in and view GalviChart</button><p role="status"></p></form>';
+    + '<button type="submit">Sign in and view GalviChart</button><p role="status"></p></form>'
+    + '<p>Forgot your password? Open your original signed-in Founder tab and choose Refresh Return Password.</p>';
   inputForm.before(panel);
   const form = panel.querySelector('form');
   const button = form.querySelector('button');
@@ -128,29 +129,38 @@ function offerFounderReturnSetup(projectionData) {
   box.dataset.founderReturnSetup = '';
   box.innerHTML = '<h3>Save Return Access</h3><label>Return password (12+ characters) '
     + '<input type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>'
-    + '<button type="button">Save Return Access</button><p role="status"></p>';
+    + '<button type="button">Save Return Access</button> '
+    + '<button type="button" data-refresh-password>Refresh Return Password</button><p role="status"></p>';
   result.append(box);
   const password = box.querySelector('input');
   const button = box.querySelector('button');
+  const refresh = box.querySelector('[data-refresh-password]');
   const message = box.querySelector('[role="status"]');
-  button.addEventListener('click', async () => {
+  async function save(refreshPassword) {
     if (!password.value || !password.reportValidity()) return;
     button.disabled = true;
+    refresh.disabled = true;
     try {
       await api('/api/v1/day7/prefounder/account/setup', {
         method: 'POST', headers: authHeaders(),
-        body: {context_id: session().context_id, password: password.value}
+        body: {context_id: session().context_id, password: password.value, refresh_password: refreshPassword}
       });
       password.closest('label').hidden = true;
       button.hidden = true;
-      message.textContent = 'Return access saved. Use Returning Patient sign-in to reopen this record.';
+      refresh.hidden = true;
+      message.textContent = refreshPassword
+        ? 'Return password refreshed. Use your new password in Returning Patient sign-in.'
+        : 'Return access saved. Use Returning Patient sign-in to reopen this record.';
     } catch (error) {
       message.textContent = error.message;
     } finally {
       password.value = '';
       button.disabled = false;
+      refresh.disabled = false;
     }
-  });
+  }
+  button.addEventListener('click', () => save(false));
+  refresh.addEventListener('click', () => save(true));
 }
 
 async function rerender(){const p=await projection(),s=session();restoreIntake(s.intake_snapshot,p);render({principal:p.principal,context:p.context,vitals:p.vitals,score:p.score,ai:p.ai||s.ai,projection:p});offerFounderReturnSetup(p);return p}

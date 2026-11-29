@@ -54,7 +54,7 @@ export async function requirePreFounderSession(request,env,expectedContext=''){
   const sessionHash=await hash(PREFOUNDER_SESSION_SCOPE,raw);
   const row=await first(env.DB,`SELECT s.context_id,s.founder_id,s.expires_at,c.lifecycle_state,c.record_mode,c.bmr_id,c.venture_id,f.email,f.first_name,f.last_name
     FROM gv1_prefounder_sessions s JOIN gv1_principal_contexts c ON c.context_id=s.context_id JOIN gv1_founders f ON f.founder_id=s.founder_id
-    WHERE s.session_hash=? AND s.revoked_at IS NULL AND s.expires_at>CURRENT_TIMESTAMP LIMIT 1`,sessionHash);
+    WHERE s.session_hash=? AND s.revoked_at IS NULL AND julianday(s.expires_at)>julianday('now') LIMIT 1`,sessionHash);
   if(!row)throw new GVError('GV_AUTH_REQUIRED','Pre-Founder customer session is invalid or expired.',401);
   if(expectedContext&&row.context_id!==expectedContext)throw new GVError('GV_AUTH_FORBIDDEN','Pre-Founder record access denied.',403);
   if(row.lifecycle_state!=='pre_founder'||row.record_mode!=='principal_only'||row.bmr_id||row.venture_id)throw new GVError('GV_SCOPE_MISMATCH','This route requires the canonical principal-only Pre-Founder context.',409);
@@ -67,6 +67,23 @@ export async function setupPreFounderAccount(env,ctx,request,input){
   if(!ack)throw new GVError('GV_LIFECYCLE_INVALID_TRANSITION','Acknowledge the Business Physician Treatment Plan before creating return credentials.',409);
   const encoded=await encodePassword(input.password),email=lower(session.email),ts=now();
   if(ctx.environment==='production'){
+    if(input.refresh_password===true){
+      const sessionHash=await hash(PREFOUNDER_SESSION_SCOPE,clean(request.headers.get('X-Galvi-Day3-Session')));
+      const [updated]=await env.DB.batch([
+        env.DB.prepare(`UPDATE gv1_customer_accounts SET password_salt=?,password_hash=?,
+          password_iterations=?,password_version=3,failed_attempts=0,locked_until=NULL,updated_at=?
+          WHERE principal_id=? AND email_normalized=? AND status='active'
+          AND EXISTS (SELECT 1 FROM gv1_prefounder_sessions WHERE session_hash=? AND context_id=?
+          AND founder_id=? AND revoked_at IS NULL AND julianday(expires_at)>julianday('now'))`)
+          .bind(encoded.salt,encoded.digest,PASSWORD_ITERATIONS,ts,session.founder_id,email,sessionHash,session.context_id,session.founder_id),
+        env.DB.prepare(`UPDATE gv1_prefounder_sessions SET revoked_at=? WHERE founder_id=?
+          AND session_hash<>? AND revoked_at IS NULL
+          AND EXISTS (SELECT 1 FROM gv1_customer_accounts WHERE principal_id=? AND password_salt=? AND password_hash=?)`)
+          .bind(ts,session.founder_id,sessionHash,session.founder_id,encoded.salt,encoded.digest)
+      ]);
+      if(updated.meta?.changes!==1)throw new GVError('GV_CUSTOMER_REFRESH_UNAVAILABLE','Password refresh requires an active account and Founder session.',409);
+      return {account_ready:true,password_refreshed:true,principal_id:session.founder_id,context_id:session.context_id,email,manual_repair:'NO'};
+    }
     const result=await env.DB.prepare(
       `INSERT INTO gv1_customer_accounts(account_id,principal_id,email_normalized,password_salt,password_hash,password_iterations,password_version,status,failed_attempts,created_at,updated_at)
        VALUES(?,?,?,?,?,?,3,'active',0,?,?) ON CONFLICT DO NOTHING`
