@@ -1,0 +1,63 @@
+name: GalviCare Production Rollback Readiness
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/galvicare-production-rollback-readiness.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read active Worker versions and record frontend source
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          worker=galvicare-0-5-production
+          scratch=$(mktemp -d)
+          npx --yes wrangler@4.120.0 deployments status --name "$worker" --json > "$scratch/deployment.json"
+          npx --yes wrangler@4.120.0 versions list --name "$worker" --json > "$scratch/versions.json"
+          mkdir -p rollback-evidence
+          node - "$scratch" <<'NODE'
+          const fs = require('node:fs');
+          const dir = process.argv[2];
+          const read = name => JSON.parse(fs.readFileSync(dir + '/' + name + '.json'));
+          const deployment = read('deployment');
+          const catalog = read('versions');
+          const active = deployment.versions || deployment.deployment?.versions;
+          if (!Array.isArray(active)) throw new Error('Production traffic allocation is unavailable.');
+          const allocations = active.map(row => ({
+            version: row.version_id || row.versionId,
+            percentage: Number(row.percentage)
+          }));
+          if (!allocations.length || allocations.some(row => !row.version || !(row.percentage >= 0)) ||
+              allocations.reduce((sum, row) => sum + row.percentage, 0) !== 100) {
+            throw new Error('Production traffic allocation does not account for 100 percent of traffic.');
+          }
+          const versions = Array.isArray(catalog) ? catalog : catalog.versions;
+          const ids = new Set((versions || []).map(row => row.id || row.version_id || row.versionId));
+          const serving = allocations.filter(row => row.percentage > 0);
+          if (serving.some(row => !ids.has(row.version))) throw new Error('A serving version is absent from the rollback catalog.');
+          fs.writeFileSync('rollback-evidence/worker.json', JSON.stringify({serving}, null, 2) + '\n');
+          NODE
+          git rev-parse HEAD HEAD:index.html > rollback-evidence/frontend-source.txt
+          echo 'Production Worker allocations found in the version catalog. Frontend source commit and blob recorded.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: galvicare-production-rollback-evidence
+          path: rollback-evidence/
