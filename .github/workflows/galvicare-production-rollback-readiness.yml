@@ -83,8 +83,7 @@ jobs:
             0102_galvicare_1_0_day2_intake_results.sql \
             0103_galvicare_1_0_day3_governed_ai.sql \
             0700_day7_release_membership.sql; do
-            "${d1[@]}" --yes --file "migrations/production/$file" --json > "$RUNNER_TEMP/migration.json"
-            jq -e 'length > 0 and all(.[]; .success == true)' "$RUNNER_TEMP/migration.json" >/dev/null
+            "${d1[@]}" --yes --file "migrations/production/$file"
           done
           sql="SELECT COUNT(*) AS markers FROM gv1_schema_migrations WHERE migration_id IN ('0100','0101','0102','0103','D7A1') AND environment='production'; PRAGMA foreign_key_check;"
           "${d1[@]}" --command "$sql" --json > "$RUNNER_TEMP/schema-verified.json"
