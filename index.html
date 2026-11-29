@@ -201,6 +201,28 @@
 <style id="day7b-production-hardening">
 [id$="-qa-override"], #qa-ribbon, .qa-ribbon, [data-qa-only="true"] { display:none !important; }
 </style>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('assessmentForm');
+  const stage = form.elements.namedItem('organization_stage');
+  const signals = document.getElementById('scoreQuestions');
+  const panel = document.createElement('section');
+  panel.className = 'panel';
+  panel.innerHTML = '<h2>Founder Readiness Signals</h2><ol><li>How clear are you about the opportunity?</li><li>How financially prepared are you to begin?</li><li>How much time can you devote?</li><li>How prepared are your skills?</li><li>How strong is your support network?</li><li>How well do you understand the domain?</li><li>What evidence supports the opportunity?</li><li>How confident are you in the next decision?</li><li>How ready are you to lead through uncertainty?</li><li>How willing are you to sustain the operating work?</li></ol><p role="status">Production Founder Readiness submission is currently unavailable.</p>';
+  signals.before(panel);
+  const isIdea = () => stage.value === 'Idea';
+  const update = () => {
+    panel.hidden = !isIdea();
+    signals.classList.toggle('hidden', isIdea());
+    document.getElementById('submitButton').disabled = isIdea();
+  };
+  stage.addEventListener('change', update);
+  form.addEventListener('submit', event => {
+    if (isIdea()) { event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
+  update();
+});
+</script>
 </head>
 <body>
 <script>document.addEventListener('DOMContentLoaded',()=>{try{if(new URLSearchParams(location.search).get('qa_debug')==='1')document.body.classList.add('qa-debug-enabled');}catch(e){}});</script>
