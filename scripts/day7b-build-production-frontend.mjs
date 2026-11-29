@@ -140,6 +140,59 @@ for (const file of ['day4-galvichart-browser.js', 'day5-customer-active-care.js'
   html = html.replace('</body>', () => `<script>\n${adapter}\n</script>\n</body>`);
 }
 
+replaceCustomerFlow(
+  "el('galvisight-interpretation').textContent=result.interpretation||'';",
+  `el('galvisight-interpretation').textContent=result.interpretation||'';
+            const sightSession = sessionId();
+            void fetch(GALVICARE_INTAKE_ENDPOINT + '/api/v1/day3/sight', {
+              method: 'POST',
+              headers: {'Content-Type':'application/json','X-Galvi-Day3-Session':sightSession},
+              body: '{}'
+            }).then(async response => {
+              if (!response.ok) return;
+              const evidence = (await response.json())?.data?.content;
+              if (typeof evidence?.summary !== 'string' || !evidence.summary.trim()) return;
+              if (getStoredSessionId() !== sightSession || sight.classList.contains('hidden')) return;
+              el('galvisight-interpretation').textContent = evidence.summary;
+            }).catch(() => {});
+  `
+);
+
+const founderCompletion = `<script>
+(async () => {
+  let session;
+  try {
+    session = JSON.parse(sessionStorage.getItem('galvicare_prefounder_customer_session_v1') || '{}');
+  } catch {
+    return;
+  }
+  if (!session.token || !session.context_id) return;
+  const url = new URL('/api/v1/day7/prefounder/projection', '${PROD_ENDPOINT}');
+  url.searchParams.set('context_id', session.context_id);
+  try {
+    const response = await fetch(url, {headers: {'X-Galvi-Day3-Session': session.token}, cache: 'no-store'});
+    if (!response.ok) return;
+    const projection = (await response.json())?.data;
+    if (projection?.context?.context_id !== session.context_id || projection.next_step !== 'assessment_complete') return;
+    const form = document.getElementById('assessmentForm');
+    if (!form) return;
+    const section = document.createElement('section');
+    section.className = 'galvicare-card';
+    section.setAttribute('role', 'status');
+    const heading = document.createElement('h2');
+    heading.textContent = 'Your GalviClinic assessment is complete';
+    const detail = document.createElement('p');
+    detail.textContent = 'Your Business Physician plan and acknowledgement are saved on your Founder record.';
+    section.append(heading, detail);
+    form.insertAdjacentElement('beforebegin', section);
+  } catch {
+    // Leave the existing screen in place if authenticated status is unavailable.
+  }
+})();
+</script>
+`;
+replaceCustomerFlow('</body>', founderCompletion + '</body>');
+
 html = html.replace('</head>', `<style id="day7b-production-hardening">\n[id$="-qa-override"], #qa-ribbon, .qa-ribbon, [data-qa-only="true"] { display:none !important; }\n</style>\n</head>`);
 
 if (html.includes('buy.stripe.com/test_')) {
