@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           d1=(npx --yes wrangler@4.120.0 d1 execute galvivault-0-5-production --remote --config wrangler.production.jsonc)
-          sql="SELECT (SELECT COUNT(*) FROM (SELECT venture_id FROM gv1_business_medical_records GROUP BY venture_id HAVING COUNT(*)>1)) AS duplicate_ventures, (SELECT COUNT(*) FROM gv1_schema_migrations WHERE migration_id IN ('0100','0101','0102','0103','D7A1') AND environment <> 'production') AS conflicting_markers"
+          sql="SELECT (SELECT COUNT(*) FROM (SELECT venture_id FROM gv1_business_medical_records GROUP BY venture_id HAVING COUNT(*)>1)) AS duplicate_ventures, (SELECT COUNT(*) FROM gv1_schema_migrations WHERE migration_id IN ('0100','0101','0102','0103','D7A1','D7A2') AND environment <> 'production') AS conflicting_markers"
           "${d1[@]}" --command "$sql" --json > "$RUNNER_TEMP/schema-preflight.json"
           jq -e 'length == 1 and .[0].success == true and (.[0].results | length == 1) and .[0].results[0].duplicate_ventures == 0 and .[0].results[0].conflicting_markers == 0' "$RUNNER_TEMP/schema-preflight.json" >/dev/null
           for file in \
@@ -82,12 +82,13 @@ jobs:
             0101_day1_principal_session_continuity.sql \
             0102_galvicare_1_0_day2_intake_results.sql \
             0103_galvicare_1_0_day3_governed_ai.sql \
-            0700_day7_release_membership.sql; do
+            0700_day7_release_membership.sql \
+            0710_day7_commercial_return_foundershot.sql; do
             "${d1[@]}" --yes --file "migrations/production/$file"
           done
-          sql="SELECT COUNT(*) AS markers FROM gv1_schema_migrations WHERE migration_id IN ('0100','0101','0102','0103','D7A1') AND environment='production'; PRAGMA foreign_key_check;"
+          sql="SELECT COUNT(*) AS markers FROM gv1_schema_migrations WHERE migration_id IN ('0100','0101','0102','0103','D7A1','D7A2') AND environment='production'; PRAGMA foreign_key_check;"
           "${d1[@]}" --command "$sql" --json > "$RUNNER_TEMP/schema-verified.json"
-          jq -e 'length == 2 and all(.[]; .success == true) and .[0].results[0].markers == 5 and (.[1].results | length == 0)' "$RUNNER_TEMP/schema-verified.json" >/dev/null
+          jq -e 'length == 2 and all(.[]; .success == true) and .[0].results[0].markers == 6 and (.[1].results | length == 0)' "$RUNNER_TEMP/schema-verified.json" >/dev/null
       - name: Inventory revised care tables on live production D1
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

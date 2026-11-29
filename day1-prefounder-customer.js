@@ -82,8 +82,79 @@ function journeyCopy(projection){const next=projection?.next_step||'galvishot_co
 function bindJourney(r){r.querySelectorAll('[data-pf-event]').forEach(b=>b.onclick=()=>advance(b.dataset.pfEvent));const refresh=r.querySelector('[data-pf-refresh]');if(refresh)refresh.onclick=refreshProjection;const monitor=r.querySelector('[data-pf-monitor]');if(monitor)monitor.onclick=submitMonitoring;const physician=r.querySelector('[data-pf-physician]');if(physician)physician.onclick=qaPhysicianPlan}
 async function projection(){const s=session();return (await api(`/api/v1/day7/prefounder/projection?context_id=${encodeURIComponent(s.context_id)}`,{headers:authHeaders()})).data}
 function render({principal,context,vitals,score,ai,projection:proj}){hideLegacyOutputs();document.getElementById(RESULT_ID)?.remove();const r=document.createElement('section');r.id=RESULT_ID;r.className='galvicare-card';r.innerHTML=`<p class="eyebrow">GALVICARE 1.0 | FOUNDER READINESS</p><h2>GalviVitals™ | Founder Readiness Vitals</h2><div class="score-hero">${vitals?.overall_score??'—'}<small>/100</small></div><p>Clinical Confidence: <strong>${vitals?.clinical_confidence??'—'}%</strong></p>${bars(vitals?.dimension_scores||{})}<h2>GalviScore™ | Founder Readiness</h2><div class="score-hero">${score?.overall_score??'—'}<small>/100</small></div><p><strong>Subtype:</strong> ${labelize(score?.score_type||'founder_readiness')}</p><p><strong>Acuity:</strong> ${esc(acuityCopy(score))}</p>${aiBlock(ai)}<hr><p class="eyebrow">GALVISTUDIO™ | FOUNDER DEVELOPMENT</p><h2>SPUR™ Pre-Founder Route</h2><p><strong>Six-stage pathway:</strong> Discern → Discover → Prepare → Validate → Build → Steward</p><p><strong>Next action:</strong> Founder Development Institute / SPUR Pre-Founder pathway. A venture/BHR is created only when a real venture exists.</p><details class="inclusions"><summary><strong>Canonical release evidence</strong></summary><p><strong>Principal:</strong> ${esc(principal?.founder_id)}</p><p><strong>Context:</strong> ${esc(context?.context_id)}</p><p><strong>Venture / BHR:</strong> ${context?.venture_id??'null'} / ${context?.bmr_id??'null'}</p><p><strong>record_mode:</strong> ${esc(context?.record_mode||'principal_only')} · manual_repair=NO</p></details>${journeyCopy(proj)}`;(document.getElementById('assessmentForm')||document.querySelector('form'))?.insertAdjacentElement('afterend',r);bindJourney(r);r.scrollIntoView({behavior:'smooth'})}
-async function rerender(){const p=await projection(),s=session();restoreIntake(s.intake_snapshot,p);render({principal:p.principal,context:p.context,vitals:p.vitals,score:p.score,ai:p.ai||s.ai,projection:p});return p}
-async function resumeExisting(){if(!liveSession())return false;suppressLegacyRestore();const before=session();restoreIntake(before.intake_snapshot);const stage=input('organization_stage');if(stage&&text(stage.value)!==IDEA_STAGE){stage.value=IDEA_STAGE;stage.dispatchEvent(new Event('change',{bubbles:true}))}try{const p=await projection(),s=session();restoreIntake(s.intake_snapshot,p);render({principal:p.principal,context:p.context,vitals:p.vitals,score:p.score,ai:p.ai||s.ai,projection:p});status('Canonical Pre-Founder record restored with submitted intake.');return true}catch(e){if(e?.code==='GV_AUTH_REQUIRED'){clearSession();status('Your Pre-Founder care session expired. Start GalviTriage again.',true);return false}status(`${e.code?e.code+': ':''}${e.message}`,true);return false}}
+const productionReturnAccess = false;
+
+function mountFounderReturn(inputForm) {
+  if (!productionReturnAccess || !inputForm || document.getElementById('founder-return-access')) return;
+  const panel = document.createElement('details');
+  panel.id = 'founder-return-access';
+  panel.className = 'inclusions';
+  panel.innerHTML = '<summary>Returning Patient? Sign in to your Founder record</summary>'
+    + '<form><label>Email <input name="email" type="email" autocomplete="username" required></label>'
+    + '<label>Password <input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>'
+    + '<button type="submit">Sign in and view GalviChart</button><p role="status"></p></form>';
+  inputForm.before(panel);
+  const form = panel.querySelector('form');
+  const button = form.querySelector('button');
+  const message = form.querySelector('[role="status"]');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    button.disabled = true;
+    message.textContent = 'Signing in…';
+    try {
+      const {data} = await api('/api/v1/day7/prefounder/login', {
+        method: 'POST',
+        body: {email: form.elements.email.value, password: form.elements.password.value}
+      });
+      saveSession({token: data.access_token, expires_at: data.expires_at, context_id: data.context_id,
+        founder_id: data.principal_id, event_keys: {}});
+      if (!await resumeExisting()) throw new Error('Your Founder record could not be restored.');
+      message.textContent = 'Your existing Founder record is open.';
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      form.elements.password.value = '';
+      button.disabled = false;
+    }
+  });
+}
+
+function offerFounderReturnSetup(projectionData) {
+  if (!productionReturnAccess || !eventBy(projectionData, 'customer_acknowledged')) return;
+  const result = document.getElementById(RESULT_ID);
+  if (!result || result.querySelector('[data-founder-return-setup]')) return;
+  const box = document.createElement('section');
+  box.className = 'inclusions';
+  box.dataset.founderReturnSetup = '';
+  box.innerHTML = '<h3>Save Return Access</h3><label>Return password (12+ characters) '
+    + '<input type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>'
+    + '<button type="button">Save Return Access</button><p role="status"></p>';
+  result.append(box);
+  const password = box.querySelector('input');
+  const button = box.querySelector('button');
+  const message = box.querySelector('[role="status"]');
+  button.addEventListener('click', async () => {
+    if (!password.value || !password.reportValidity()) return;
+    button.disabled = true;
+    try {
+      await api('/api/v1/day7/prefounder/account/setup', {
+        method: 'POST', headers: authHeaders(),
+        body: {context_id: session().context_id, password: password.value}
+      });
+      password.closest('label').hidden = true;
+      button.hidden = true;
+      message.textContent = 'Return access saved. Use Returning Patient sign-in to reopen this record.';
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      password.value = '';
+      button.disabled = false;
+    }
+  });
+}
+
+async function rerender(){const p=await projection(),s=session();restoreIntake(s.intake_snapshot,p);render({principal:p.principal,context:p.context,vitals:p.vitals,score:p.score,ai:p.ai||s.ai,projection:p});offerFounderReturnSetup(p);return p}
+async function resumeExisting(){if(!liveSession())return false;suppressLegacyRestore();const before=session();restoreIntake(before.intake_snapshot);const stage=input('organization_stage');if(stage&&text(stage.value)!==IDEA_STAGE){stage.value=IDEA_STAGE;stage.dispatchEvent(new Event('change',{bubbles:true}))}try{const p=await projection(),s=session();restoreIntake(s.intake_snapshot,p);render({principal:p.principal,context:p.context,vitals:p.vitals,score:p.score,ai:p.ai||s.ai,projection:p});offerFounderReturnSetup(p);status('Canonical Pre-Founder record restored with submitted intake.');return true}catch(e){if(e?.code==='GV_AUTH_REQUIRED'){clearSession();status('Your Pre-Founder care session expired. Start GalviTriage again.',true);return false}status(`${e.code?e.code+': ':''}${e.message}`,true);return false}}
 async function careEvent(eventType,payload={}){const s=session(),key=s.event_keys?.[eventType]||newKey(`d7pf.${eventType}`);s.event_keys={...(s.event_keys||{}),[eventType]:key};saveSession(s);await api('/api/v1/day7/prefounder/care-events',{method:'POST',key,headers:authHeaders(),body:{context_id:s.context_id,event_type:eventType,payload}});return rerender()}
 async function advance(type){try{status(`Recording ${labelize(type)}…`);const s=session(),payload={source:'same_galvitriage_customer_journey'};if(type==='clinic_booking_requested')payload.presenting_context=s.presenting_context||presentingContext();await careEvent(type,payload);if(type==='clinic_booking_requested'){const url=typeof GALVICLINIC_FALLBACK_URL!=='undefined'?GALVICLINIC_FALLBACK_URL:'';if(url)window.open(url,'_blank','noopener')}}catch(e){status(`${e.code?e.code+': ':''}${e.message}`,true)}}
 async function refreshProjection(){try{status('Refreshing Business Physician response…');await rerender();status('Canonical Pre-Founder record refreshed.')}catch(e){status(`${e.code?e.code+': ':''}${e.message}`,true)}}
@@ -91,6 +162,6 @@ async function submitMonitoring(){try{const value=text(document.getElementById('
 async function qaPhysicianPlan(){try{const s=session(),response=text(document.getElementById('pf-physician-response')?.value),treatment=text(document.getElementById('pf-treatment-plan')?.value);const key=s.event_keys?.physician_plan||newKey('d7pf.physician-plan');s.event_keys={...(s.event_keys||{}),physician_plan:key};saveSession(s);await api('/api/v1/day7/prefounder/qa-physician-plan',{method:'POST',key,headers:{'X-Galvi-Role':'business_physician','X-Galvi-Actor-Id':'op_mrgalvipro_qa'},body:{context_id:s.context_id,response,treatment_plan:treatment,intervention_code:'spur_pathway',monitoring_plan:'Complete the Founder Readiness prerequisite sprint and SPUR Pre-Founder intervention, submit outcome evidence, and return to GalviCare for reassessment.'}});await rerender();status('QA Business Physician response recorded on the same principal-only record.')}catch(e){status(`${e.code?e.code+': ':''}${e.message}`,true)}}
 async function submit(e){if(submitting||!idea())return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();submitting=true;try{const identity=customerIdentity(),dims=dimensions(),presenting=presentingContext(),snapshot=intakeSnapshot();status('Creating your canonical Pre-Founder record and Founder Readiness result…');clearSession();const bootstrapKey=newKey('d7pf.bootstrap');const br=await api('/api/v1/day7/prefounder/bootstrap',{method:'POST',key:bootstrapKey,body:{...identity,dimensions:dims,presenting_context:presenting,consent:true}}),b=br.data;saveSession({token:b.customer_session.token,expires_at:b.customer_session.expires_at,context_id:b.context.context_id,founder_id:b.principal.founder_id,bootstrap_key:bootstrapKey,presenting_context:presenting,intake_snapshot:snapshot,event_keys:{}});suppressLegacyRestore();const aiKey=newKey('d7pf.ai'),ar=await api('/api/v1/day7/prefounder/readiness-interpretation',{method:'POST',key:aiKey,headers:authHeaders(),body:{context_id:b.context.context_id}}),ai=ar.data;const s=session();s.ai=ai;s.ai_key=aiKey;saveSession(s);const proj=await projection();restoreIntake(s.intake_snapshot,proj);render({principal:b.principal,context:b.context,vitals:b.vitals,score:b.score,ai,projection:proj});status(ai?.generation_source==='openai_governed'?'Founder Readiness complete; governed GalviGuide interpretation accepted. Continue the full GalviCare journey below.':'Founder Readiness complete; deterministic truth preserved with approved AI fallback. Continue the full GalviCare journey below.')}catch(err){console.error(SIGNATURE,err);status(`${err.code?err.code+': ':''}${err.message||err}`,true)}finally{submitting=false}}
 function update(stage,p){const on=idea();p.classList.toggle('hidden',!on);p.setAttribute('aria-hidden',on?'false':'true');document.body.dataset.galvicareLifecycle=on?'pre_founder':'operating_venture';ventureField(on);const rp=readinessPanel();rp?.classList.toggle('hidden',!on);legacyBusiness(!on);if(on)suppressLegacyRestore();else{document.getElementById(RESULT_ID)?.remove();clearSession()}window.dispatchEvent(new CustomEvent('galvicare:lifecycle-change',{detail:{lifecycle:on?'pre_founder':'operating_venture',qa_human_e2e:qaDiagnostic()}}));if(on&&!tracked){tracked=true;try{if(typeof trackGalviEvent==='function')trackGalviEvent('prefounder_pathway_viewed',{journey_step:'prefounder_pathway',organization_stage:IDEA_STAGE})}catch{}}}
-function mount(){qaDiagnostic();const restoring=liveSession();if(restoring)suppressLegacyRestore();const stage=input('organization_stage');if(!stage)return;if(restoring&&text(stage.value)!==IDEA_STAGE)stage.value=IDEA_STAGE;const p=pathway(stage);readinessPanel();if(restoring)restoreIntake(session().intake_snapshot);update(stage,p);stage.addEventListener('change',()=>update(stage,p));(document.getElementById('assessmentForm')||document.querySelector('form'))?.addEventListener('submit',submit,true);for(const ev of ['pageshow','hashchange'])window.addEventListener(ev,()=>{if(liveSession()){restoreIntake(session().intake_snapshot);if(text(stage.value)!==IDEA_STAGE)stage.value=IDEA_STAGE}update(stage,p);if(liveSession()&&!document.getElementById(RESULT_ID))setTimeout(resumeExisting,25)});if(restoring)setTimeout(resumeExisting,50);console.info(SIGNATURE,'canonical lifecycle routing + normal-email Pre-Founder closed loop active')}
+function mount(){qaDiagnostic();const restoring=liveSession();if(restoring)suppressLegacyRestore();const stage=input('organization_stage');if(!stage)return;mountFounderReturn(document.getElementById('assessmentForm'));if(restoring&&text(stage.value)!==IDEA_STAGE)stage.value=IDEA_STAGE;const p=pathway(stage);readinessPanel();if(restoring)restoreIntake(session().intake_snapshot);update(stage,p);stage.addEventListener('change',()=>update(stage,p));(document.getElementById('assessmentForm')||document.querySelector('form'))?.addEventListener('submit',submit,true);for(const ev of ['pageshow','hashchange'])window.addEventListener(ev,()=>{if(liveSession()){restoreIntake(session().intake_snapshot);if(text(stage.value)!==IDEA_STAGE)stage.value=IDEA_STAGE}update(stage,p);if(liveSession()&&!document.getElementById(RESULT_ID))setTimeout(resumeExisting,25)});if(restoring)setTimeout(resumeExisting,50);console.info(SIGNATURE,'canonical lifecycle routing + normal-email Pre-Founder closed loop active')}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();

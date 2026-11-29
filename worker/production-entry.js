@@ -4,6 +4,8 @@ import { productionGovernedSight } from './day3-galvicare-1-0.js';
 import day7aWorker from './worker.js';
 import galviVaultWorker from './day5-entry.js';
 import founderWorker from './day7-customer-entry.js';
+import founderReturnWorker from './day7-commercial-entry.js';
+import founderShotWorker from './day8-commercial-entry.js';
 
 const PRODUCTION_ORIGINS = new Set([
   'https://www.galvipro.com',
@@ -227,7 +229,18 @@ export default {
         contextId: record.context_id
       });
     }
+    const operatorFounderPath = pathname.match(/^\/api\/v1\/operator\/principal-contexts\/[^/]+\/(founder-shot|chart)\/?$/);
+    if ((request.method === 'POST' && operatorFounderPath?.[1] === 'founder-shot') ||
+        (request.method === 'GET' && operatorFounderPath?.[1] === 'chart')) {
+      return delegateGalviVault(request, env, ctx, founderShotWorker);
+    }
     const founderPath = pathname.replace(/\/+$/, '');
+    if (request.method === 'POST' && (
+      founderPath === '/api/v1/day7/prefounder/account/setup' ||
+      founderPath === '/api/v1/day7/prefounder/login'
+    )) {
+      return delegateGalviVault(request, env, ctx, founderReturnWorker);
+    }
     const founderProjection = request.method === 'GET' && founderPath === '/api/v1/day7/prefounder/projection';
     const founderCareEvent = request.method === 'POST' && founderPath === '/api/v1/day7/prefounder/care-events';
     if (request.method === 'POST' && founderPath === '/api/v1/day7/prefounder/bootstrap') {

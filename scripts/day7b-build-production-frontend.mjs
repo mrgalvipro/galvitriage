@@ -160,6 +160,7 @@ replaceCustomerFlow(
 
 const founderBrowser = readFileSync('day1-prefounder-customer.js', 'utf8')
   .replace("const API='https://galvivault-p0-day1-qa.mrgalvipro.workers.dev';", `const API='${PROD_ENDPOINT}';`)
+  .replace('const productionReturnAccess = false;', 'const productionReturnAccess = true;')
   .replace(/^function qaDiagnostic\(\).*$/m, 'function qaDiagnostic(){return false}');
 if (founderBrowser.includes('galvivault-p0-day1-qa') || !founderBrowser.includes(PROD_ENDPOINT)) {
   throw new Error('Founder intake must use production');

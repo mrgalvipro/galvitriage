@@ -66,6 +66,14 @@ export async function setupPreFounderAccount(env,ctx,request,input){
   const ack=await first(env.DB,`SELECT event_id FROM gv1_prefounder_care_events WHERE context_id=? AND event_type='customer_acknowledged' ORDER BY created_at DESC LIMIT 1`,session.context_id);
   if(!ack)throw new GVError('GV_LIFECYCLE_INVALID_TRANSITION','Acknowledge the Business Physician Treatment Plan before creating return credentials.',409);
   const encoded=await encodePassword(input.password),email=lower(session.email),ts=now();
+  if(ctx.environment==='production'){
+    const result=await env.DB.prepare(
+      `INSERT INTO gv1_customer_accounts(account_id,principal_id,email_normalized,password_salt,password_hash,password_iterations,password_version,status,failed_attempts,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,3,'active',0,?,?) ON CONFLICT DO NOTHING`
+    ).bind(newId('gca'),session.founder_id,email,encoded.salt,encoded.digest,PASSWORD_ITERATIONS,ts,ts).run();
+    if(result.meta?.changes!==1)throw new GVError('GV_CUSTOMER_ACCOUNT_EXISTS','Return access already exists. Sign in with your existing credentials.',409);
+    return {account_ready:true,principal_id:session.founder_id,context_id:session.context_id,email,manual_repair:'NO'};
+  }
   let account=await first(env.DB,'SELECT account_id,principal_id FROM gv1_customer_accounts WHERE principal_id=? OR email_normalized=? LIMIT 1',session.founder_id,email);
   if(account&&account.principal_id!==session.founder_id)throw new GVError('GV_CUSTOMER_ACCOUNT_IDENTITY_CONFLICT','This email is linked to a different canonical principal.',409);
   if(account){await env.DB.prepare(`UPDATE gv1_customer_accounts SET password_salt=?,password_hash=?,password_iterations=?,password_version=3,status='active',failed_attempts=0,locked_until=NULL,updated_at=? WHERE account_id=?`).bind(encoded.salt,encoded.digest,PASSWORD_ITERATIONS,ts,account.account_id).run();}
@@ -75,7 +83,20 @@ export async function setupPreFounderAccount(env,ctx,request,input){
 
 export async function loginPreFounder(env,ctx,input){
   const email=lower(input.email),account=await first(env.DB,'SELECT * FROM gv1_customer_accounts WHERE email_normalized=? LIMIT 1',email);
-  if(!account||account.status!=='active'||!(await verifyPassword(input.password,account)))throw new GVError('GV_CUSTOMER_LOGIN_INVALID','Email or password is incorrect.',401);
+  const production=ctx.environment==='production',checkedAt=now();
+  const invalidLogin=()=>new GVError('GV_CUSTOMER_LOGIN_INVALID','Email or password is incorrect.',401);
+  if(!account||account.status!=='active'||(production&&account.locked_until>checkedAt))throw invalidLogin();
+  const password=String(input.password||'');
+  if(password.length>128||!(await verifyPassword(password,account))){
+    if(production){
+      await env.DB.prepare(`UPDATE gv1_customer_accounts SET
+        failed_attempts=CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_attempts+1 END,
+        locked_until=CASE WHEN locked_until IS NULL AND failed_attempts>=4 THEN ? ELSE NULL END,
+        updated_at=? WHERE account_id=? AND status='active' AND (locked_until IS NULL OR locked_until<=?)`)
+        .bind(isoAfter(15*60*1000),checkedAt,account.account_id,checkedAt).run();
+    }
+    throw invalidLogin();
+  }
   const contexts=await all(env.DB,`SELECT context_id,founder_id FROM gv1_principal_contexts WHERE founder_id=? AND lifecycle_state='pre_founder' AND record_mode='principal_only' AND venture_id IS NULL AND bmr_id IS NULL AND status='active' ORDER BY updated_at DESC`,account.principal_id);
   if(contexts.length!==1)throw new GVError('GV_CUSTOMER_ACCESS_SCOPE_MISMATCH','Returning Pre-Founder access requires exactly one active principal-only context.',409,{active_contexts:contexts.length});
   const raw=randomToken('gpf1_'),sessionHash=await hash(PREFOUNDER_SESSION_SCOPE,raw),ts=now(),expires=isoAfter(SESSION_TTL_MS);
