@@ -771,7 +771,7 @@ async function restoreGalviCareSession(){
   }catch(error){
     if (error.httpStatus === 404 && error.apiAction === 'get_session_state' &&
         error.message === 'GalviCare session not found' && getStoredSessionId() === sessionId) {
-      startNewGalviCareAssessment();
+      localStorage.setItem(GALVI_SUBMITTED_STORAGE_KEY, 'false');
       return false;
     }
     fireGalviEvent('journey_error',{
