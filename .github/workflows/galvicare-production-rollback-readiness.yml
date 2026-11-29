@@ -83,8 +83,6 @@ jobs:
             0102_galvicare_1_0_day2_intake_results.sql \
             0103_galvicare_1_0_day3_governed_ai.sql \
             0700_day7_release_membership.sql; do
-            # Wrangler's remote file import prints progress as well as its result.
-            # Use its exit status here and verify the committed markers below.
             "${d1[@]}" --yes --file "migrations/production/$file"
           done
           sql="SELECT COUNT(*) AS markers FROM gv1_schema_migrations WHERE migration_id IN ('0100','0101','0102','0103','D7A1') AND environment='production'; PRAGMA foreign_key_check;"
