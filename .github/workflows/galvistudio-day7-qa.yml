@@ -199,8 +199,20 @@ jobs:
           printf '%s' "$STRIPE_TREATMENT_WEBHOOK_SECRET" | npx --yes wrangler@4.120.0 secret put STRIPE_TREATMENT_WEBHOOK_SECRET --config wrangler.day7.json
           if [ -n "${OPENAI_API_KEY:-}" ]; then printf '%s' "$OPENAI_API_KEY" | npx --yes wrangler@4.120.0 secret put OPENAI_API_KEY --config wrangler.day7.json; fi
           npx --yes wrangler@4.120.0 deploy --config wrangler.day7.json --var COMMIT_SHA:$GITHUB_SHA | tee day7-worker-deploy.txt
-          sleep 12
-          curl -fsS -H 'Cache-Control: no-cache' "$DAY7_QA_URL/health?day7=$GITHUB_SHA" | tee day7-health.json
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 5 -H 'Cache-Control: no-cache' "$DAY7_QA_URL/health?day7=$GITHUB_SHA-$attempt" -o day7-health.json &&
+              jq -e --arg sha "$GITHUB_SHA" '.success == true and .environment == "qa" and .data.commit_sha == $sha' day7-health.json >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$ready" != 1 ]; then
+            actual=$(jq -r '.data.commit_sha // "unknown"' day7-health.json 2>/dev/null || true)
+            echo "::error::QA Worker did not converge to $GITHUB_SHA. Last reported SHA: ${actual:-unknown}"
+            exit 1
+          fi
           curl -fsS -H 'Cache-Control: no-cache' "$DAY7_QA_URL/api/v1/day6/readiness?day7=$GITHUB_SHA" | tee day7-day6-readiness.json
           curl -fsS -H 'Cache-Control: no-cache' "$DAY7_QA_URL/api/v1/day7/readiness?day7=$GITHUB_SHA" | tee day7-readiness.json
           curl -fsS -H 'Cache-Control: no-cache' "$DAY7_QA_URL/api/v1/day7/commercial/catalog?day7=$GITHUB_SHA" | tee day7-commercial-catalog.json
