@@ -225,7 +225,7 @@ export default {async fetch(request,env,executionContext){
     if(stored)return wrap(stored);
     let response;
     try{
-      response=await handleDay7ReleaseRoute(request,env,ctx,path);
+      response=await handleDay7ReleaseRoute(request,env,ctx,path,executionContext);
     }catch(error){
       const recovered=await storedPreFounderAiReplay(request,env,ctx,path);
       if(recovered)return wrap(recovered);

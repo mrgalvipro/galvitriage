@@ -1,4 +1,5 @@
 import day2 from '../day2-galvicare-1-0.js';
+import { syncPreFounderContact } from '../domain/prefounder-hubspot.js';
 import { actor, clean, GVError, hash, idempotencyKey, jsonBody, newId, now, success } from '../day5-common.js';
 import {
   startMembership, cancelMembership, submitMembershipCheckin, getMembership, membershipReadiness
@@ -431,7 +432,7 @@ async function qaPhysicianPlan(request,env,ctx,key,input){
   return persistPreFounderEvent(env,ctx,{context,eventType:'physician_plan',payload,key,actorType:'business_physician',actorId:caller.id||'business_physician'});
 }
 
-export async function handleDay7ReleaseRoute(request,env,ctx,path){
+export async function handleDay7ReleaseRoute(request,env,ctx,path,executionContext){
   const caller=actor(request);
 
   if(request.method==='GET'&&path==='/api/v1/day7/readiness'){
@@ -440,6 +441,9 @@ export async function handleDay7ReleaseRoute(request,env,ctx,path){
   }
   if(request.method==='POST'&&path==='/api/v1/day7/prefounder/bootstrap'){
     const input=await jsonBody(request);const data=await bootstrapPreFounder(request,env,ctx,idempotencyKey(request),input);
+    const delivery=syncPreFounderContact(env,ctx,data);
+    if(executionContext?.waitUntil) executionContext.waitUntil(delivery);
+    else await delivery;
     return success(ctx,data,201,'created',{prefounder_customer_session:true,manual_repair:'NO'});
   }
   if(request.method==='POST'&&path==='/api/v1/day7/prefounder/readiness-interpretation'){
