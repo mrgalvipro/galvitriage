@@ -7,6 +7,7 @@
   "observability": { "enabled": true },
   "vars": {
     "ENVIRONMENT": "qa",
+    "HUBSPOT_QA_ENABLED": "true",
     "FIXTURE_MODE": "true",
     "API_VERSION": "v1",
     "MIN_SCHEMA_VERSION": "D7A1",
