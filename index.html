@@ -5,26 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GalviCare™ | GalviTriage + GalviVitals + GalviScore</title>
 
-  <!-- Google Analytics 4 - GalviCare / GalviAnalytics 0.5 -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-KXJFKN7RTS"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){ dataLayer.push(arguments); }
-    gtag('js', new Date());
-    gtag('config', 'G-KXJFKN7RTS', {
-      send_page_view: true,
-      anonymize_ip: true
-    });
-  </script>
-
-  <!-- Microsoft Clarity - GalviCare / GalviAnalytics 0.5 -->
-  <script type="text/javascript">
-    (function(c,l,a,r,i,t,y){
-      c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
-      t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
-      y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
-    })(window, document, "clarity", "script", "xjsdmprr4z");
-  </script>
+  <!-- The shared care document is tag-free. Public analytics belongs on a separate consent-gated document. -->
 
   <style>
     * { box-sizing: border-box; }
@@ -687,7 +668,7 @@ function getDeviceType(){ const w=window.innerWidth||document.documentElement.cl
 function getUrlParam(name){ return new URLSearchParams(window.location.search).get(name)||''; }
 function getUrlParams(){ return new URLSearchParams(window.location.search); }
 function cleanAnalyticsParams(params){ const blocked=['name','email','phone','first_name','last_name','website','linkedin_url','biggest_challenge','one_30_day_problem','growth_blocker','feels_broken','keeps_up_at_night']; const cleaned={}; Object.keys(params||{}).forEach(k=>{if(!blocked.includes(k)&&params[k]!==undefined&&params[k]!==null)cleaned[k]=params[k];}); return cleaned; }
-function trackGalviEvent(eventName,params={}){ const payload=cleanAnalyticsParams(Object.assign({session_id:getAnalyticsSessionId(),analytics_version:GALVI_ANALYTICS_VERSION,scoring_version:SCORING_VERSION,product_module:'galvitriage',source_page:window.location.pathname,device_type:getDeviceType()},params)); try{if(typeof window.gtag==='function')window.gtag('event',eventName,payload);}catch(e){} try{if(typeof window.clarity==='function')window.clarity('event',eventName);}catch(e){} }
+function trackGalviEvent() { /* Legacy browser milestones have no third-party transport on the care shell. */ }
 function getAnalyticsState(){ try{return JSON.parse(localStorage.getItem(GALVI_ANALYTICS_STORAGE_KEY)||'{}');}catch(e){return{};} }
 function setAnalyticsState(patch){ const next=Object.assign({},getAnalyticsState(),patch); localStorage.setItem(GALVI_ANALYTICS_STORAGE_KEY,JSON.stringify(next)); return next; }
 function markTriageStarted(trigger='unknown'){ const state=getAnalyticsState(); if(state.started)return; setAnalyticsState({started:true,submitted:false,started_at:Date.now(),last_step:'started',completion_percent:0}); trackGalviEvent('galvitriage_started',{journey_step:'triage_started',start_trigger:trigger}); }
@@ -781,7 +762,7 @@ function labelize(value){ return String(value||'').replaceAll('_',' ').replace(/
 function hideGalviScoreScreens(){ ['galviscore-paywall','galviscore-followup','galviscore-result','galviscore-repair'].forEach(id=>document.getElementById(id)?.classList.add('hidden')); }
 function showGalviScorePaywall(sessionId){ sessionId=persistSessionId(sessionId); localStorage.setItem(GALVISCORE_PAYWALL_VIEWED_AT_KEY,String(Date.now())); showGalviCareState('GALVISCORE_PAYWALL'); fireGalviEvent('paywall_viewed',{product:'galviscore',session_id:sessionId,stage:'GalviScore Paywall'}); updateJourneyStage(sessionId,'GalviScore Paywall'); document.getElementById('galviscore-paywall')?.scrollIntoView({behavior:'smooth'}); }
 async function updateJourneyStage(sessionId,stage,extra={}){ return postGalviScoreEvent({event_name:'journey_stage_updated',product:'galviscore',session_id:sessionId,current_stage:stage,...extra}); }
-function fireGalviEvent(eventName,params={}){ const payload={event:eventName,galvicare_product:params.product||'galviscore',galvicare_session_id:params.session_id||getAnalyticsSessionId(),galvicare_stage:params.stage||'',stripe_session_id:params.stripe_session_id||'',timestamp:new Date().toISOString()}; window.dataLayer=window.dataLayer||[]; window.dataLayer.push(payload); try{if(typeof window.gtag==='function')window.gtag('event',eventName,payload);}catch(e){} try{if(window.clarity){window.clarity('event',eventName); if(payload.galvicare_session_id)window.clarity('set','galvicare_session_id',payload.galvicare_session_id); window.clarity('set','galvicare_product',payload.galvicare_product);}}catch(e){} return postGalviScoreEvent({event_name:eventName,...payload}); }
+function fireGalviEvent(eventName,params={}){ const payload={event:eventName,galvicare_product:params.product||'galviscore',galvicare_session_id:params.session_id||getAnalyticsSessionId(),galvicare_stage:params.stage||'',stripe_session_id:params.stripe_session_id||'',timestamp:new Date().toISOString()}; return postGalviScoreEvent({event_name:eventName,...payload}); }
 async function updatePaymentSuccess(sessionId,stripeSessionId){ return postGalviScoreEvent({event_name:'stripe_success',product:'galviscore',session_id:sessionId,stripe_session_id:stripeSessionId,payment_galviscore:'paid',current_stage:'GalviScore Paid'}); }
 function printGalviCareReport(product){
   const classMap={

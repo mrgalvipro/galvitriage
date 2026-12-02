@@ -20,8 +20,10 @@ test('Day 7C QA external integration configuration is explicit', () => {
   assert.ok(!wrangler.includes('galvivault-0-5-production'));
 });
 
-test('Day 7C QA browser build preserves QA analytics and Calendly isolation', () => {
-  for (const marker of required.slice(1)) assert.ok(builder.includes(marker), `builder missing ${marker}`);
+test('Day 7C QA browser build keeps care tag-free and preserves Calendly isolation', () => {
+  assert.match(builder, /assertTagFreeCare\(html\)/);
+  for (const marker of required.slice(1, 3)) assert.ok(!builder.includes(marker), `care build includes ${marker}`);
+  assert.ok(builder.includes(required[3]));
   assert.ok(builder.includes('galvicare-0-5-qa.mrgalvipro.workers.dev'));
   assert.ok(builder.includes('galvicare-triage-intake.mrgalvipro.workers.dev'));
 });

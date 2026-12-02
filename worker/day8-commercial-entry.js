@@ -18,7 +18,37 @@ const first=(db,sql,...p)=>db.prepare(sql).bind(...p).first();
 const parse=(v,f={})=>{try{return typeof v==='object'&&v!==null?v:JSON.parse(v||'')}catch{return f}};
 function wrap(response){const h=new Headers(response.headers);h.set('X-Galvi-Day8-Commercial',DAY8_COMMERCIAL_RUNTIME);return new Response(response.body,{status:response.status,statusText:response.statusText,headers:h});}
 async function commercialForContext(env,contextId){const order=await first(env.DB,'SELECT * FROM gv1_commercial_care_orders WHERE context_id=? ORDER BY created_at DESC LIMIT 1',contextId);if(!order)return{order:null,queue:null};const queue=await first(env.DB,'SELECT queue_id,status,reason_code,source_completion_ref,created_at,customer_confirmed_at,reviewed_at,physician_decision_json FROM gv1_care_reassessment_queue WHERE order_id=?',order.order_id);return{order:{...order,required_completion_keys:parse(order.required_completion_keys_json,[]),completed_completion_keys:parse(order.completed_completion_keys_json,[])},queue:queue?{...queue,physician_decision:parse(queue.physician_decision_json,null)}:null};}
-async function enrichChart(request,env,executionContext,path){const m=path.match(CHART);if(request.method!=='GET'||!m)return null;const downstream=await day8Worker.fetch(request,env,executionContext);if(!downstream.ok)return downstream;const body=await downstream.clone().json().catch(()=>null);if(!body?.success)return downstream;const contextId=decodeURIComponent(m[1]),founder_snapshot=await latestFounderShot(env,contextId),commercial=await commercialForContext(env,contextId);return new Response(JSON.stringify({...body,data:{...body.data,chart:{...body.data.chart,founder_snapshot,commercial}}}),{status:downstream.status,headers:downstream.headers});}
+export function buildCustomerIntelligence(chart, order) {
+  const buyer = order?.status === 'checkout_started' || Boolean(order?.paid_at);
+  const events = [
+    ['Clinic review requested', chart.clinic?.requested_at],
+    ['Commercial order recorded', order?.created_at],
+    ['Verified payment recorded', order?.paid_at],
+    ['Fulfillment completed', order?.completed_at],
+    ['Customer confirmed fulfillment', order?.customer_confirmed_at]
+  ];
+  return {
+    source: 'galvivault_d1',
+    intent: {
+      status: buyer ? 'Buyer' : 'Unknown',
+      observed_at: buyer ? (order.paid_at ?? order.created_at ?? null) : null,
+      explanation: buyer
+        ? 'First-party checkout or verified payment evidence.'
+        : 'No eligible first-party intent evidence recorded.'
+    },
+    timeline: events.filter(([, timestamp]) => Boolean(timestamp))
+      .map(([label, occurred_at]) => ({ label, occurred_at }))
+      .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)),
+    commercial: order ? {
+      service_code: order.service_code,
+      status: order.status,
+      paid_at: order.paid_at ?? null,
+      completed_at: order.completed_at ?? null
+    } : null
+  };
+}
+
+async function enrichChart(request,env,executionContext,path){const m=path.match(CHART);if(request.method!=='GET'||!m)return null;const downstream=await day8Worker.fetch(request,env,executionContext);if(!downstream.ok)return downstream;const body=await downstream.clone().json().catch(()=>null);if(!body?.success)return downstream;const contextId=decodeURIComponent(m[1]),founder_snapshot=await latestFounderShot(env,contextId),commercial=await commercialForContext(env,contextId);return new Response(JSON.stringify({...body,data:{...body.data,chart:{...body.data.chart,founder_snapshot,commercial,customer_intelligence:buildCustomerIntelligence(body.data.chart,commercial.order)}}}),{status:downstream.status,headers:downstream.headers});}
 export default {async fetch(request,env,executionContext){
   const url=new URL(request.url),path=url.pathname.replace(/\/+$/,'')||'/',ctx=context(request,env),shot=path.match(SHOT),apply=path.match(APPLY),commercialReassess=path.match(COMMERCIAL_REASSESS);
   try{

@@ -54,7 +54,81 @@ function businessDev(p={}){const m=p.metrics||{};return `<section class="card"><
 function clinic(m={}){const cells=[['Recommendations',m.recommendations],['Treatment Plans',m.treatment_plans],['GalviRx',m.galvirx],['GalviAudit',m.galviaudit],['Referrals',m.referrals],['Check Ins',m.check_ins],['Milestones',m.milestones],['Reassessments',m.reassessments],['Treatment Events',m.treatment_events],['Outcomes',m.outcomes]];return `<section class="card"><h2>GalviClinic™ Operating Snapshot</h2><p>Current aggregate care activity. Open GalviClinic for patient-level action.</p><div class="grid">${cells.map(([k,v])=>metric(k,v)).join('')}</div><p class="small">${esc(m.scope_note||'')}</p></section>`}
 function stack(g={}){const rows=[...(g.core||[]),...(g.commercial_and_delivery||[]),...(g.growth_and_experience||[])].map(x=>`<div class="record"><strong>${esc(x.system)}</strong><br><span>${esc(x.job)}</span><br><small>${esc(x.board_state||'')}</small></div>`).join('');const missing=(g.missing_for_scaled_executive_management||[]).map(x=>`<li><strong>${esc(x.capability)}:</strong> ${esc(x.why)} <em>(${esc(x.day7_action)})</em></li>`).join('');return `<section class="card"><h2>GalviStack™ | Executive Signal Architecture</h2><div class="grid">${rows}</div><h3>Not yet integrated into the 1.0 executive projection</h3><ul>${missing||'<li>None identified.</li>'}</ul></section>`}
 function render(d={}){const p=d.four_pillars||{};return `${attention(d.executive_attention)}${stewardship(d)}${scenario(d.scenario_a)}${clinic(d.clinic_metrics)}<section class="card"><h2>Four-Pillar GalviStudio Operating Model</h2><p>One executive view; four distinct management questions. GalviBoard is a read-only projection over GalviVault and does not become a second system of record.</p></section><div class="grid galviboard-pillars">${pillar('Founder Development',p.founder_development)}${pillar('Product Development',p.product_development)}${businessDev(p.business_development)}${pillar('Corporate Development',p.corporate_development)}</div>${stack(d.galvistack)}<section class="card"><h2>CBE / Institutional Readiness Boundary</h2><p>${esc(d.cbe_readiness?.current_1_0_use||'')}</p><p><strong>Cohort rule:</strong> ${esc(d.cbe_readiness?.cohort_rule||'')}</p><p><strong>Status:</strong> ${esc(d.cbe_readiness?.status||'')}</p><p class="small"><strong>Reporting rule:</strong> ${esc(d.reporting?.metric_contract||'Every executive metric needs a governed definition and scope.')}</p></section><p class="small">As of ${esc(d.as_of||'—')} · Source of truth: ${esc(d.source_of_truth||'—')} · Manual repair: ${esc(d.manual_repair||'NO')}</p>`}
-async function load(){const host=$('#galviBoard');if(!host||loading)return;loading=true;host.innerHTML='<p>Loading GalviBoard executive signals from canonical GalviVault evidence…</p>';try{const d=await api('/api/v1/operator/galviboard');host.innerHTML=render(d);loadedForSession=true}catch(e){if(e.status===401){host.innerHTML='<p>Sign in through the GalviStudio Navigator as the Business Physician / Executive Director to load GalviBoard.</p>';loadedForSession=false}else host.innerHTML=`<p class="error">${esc(e.message)}</p>`}finally{loading=false}}
-function install(){const host=$('#galviBoard');if(!host)return;$('#refreshGalviBoard')?.addEventListener('click',load);$('#printGalviBoard')?.addEventListener('click',()=>window.print());load();}
+function renderCommercialConversion(metric) {
+  const host = $('#galviAnalyticsPhaseA');
+  if (!host) return;
+  const labels = {
+    unavailable: 'Commercial data is unavailable.',
+    no_mature_orders: 'No matured commercial orders in this window.',
+    suppressed: 'Counts and rate are withheld for a small outcome group.'
+  };
+  const summary = metric?.state === 'available'
+    ? `<strong>${esc(pct(metric.percent))}</strong> · ${esc(fmt(metric.progressed))} of ${esc(fmt(metric.eligible))} orders`
+    : esc(labels[metric?.state] || labels.unavailable);
+  host.innerHTML = `<p>${summary}</p>
+    <p>Verified payment within 30 days of order creation. Includes orders created 30–60 days before the report time. A later reversal does not erase the original payment milestone.</p>
+    <p class="small">GalviVault D1 · As of ${esc(metric?.as_of || 'Unavailable')} · Operational totals may include synthetic records. Public acquisition coverage is pending.</p>`;
+}
+async function load(){const host=$('#galviBoard');if(!host||loading)return;loading=true;renderCommercialConversion();host.innerHTML='<p>Loading GalviBoard executive signals from canonical GalviVault evidence…</p>';try{const d=await api('/api/v1/operator/galviboard');host.innerHTML=render(d);renderCommercialConversion(d.analytics_phase_a?.commercial_conversion);loadedForSession=true}catch(e){if(e.status===401){host.innerHTML='<p>Sign in through the GalviStudio Navigator as the Business Physician / Executive Director to load GalviBoard.</p>';loadedForSession=false}else host.innerHTML=`<p class="error">${esc(e.message)}</p>`}finally{loading=false}}
+function installCustomer360() {
+  const form = $('#customer360Lookup');
+  const input = $('#customer360Context');
+  const result = $('#customer360Record');
+  if (!form || !input || !result) return;
+  let selection = 0;
+
+  function clear() {
+    selection += 1;
+    input.value = '';
+    result.replaceChildren();
+  }
+
+  $('#customer360Clear').addEventListener('click', clear);
+  window.addEventListener('pagehide', clear);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const current = ++selection;
+    const contextId = input.value.trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(contextId)) {
+      result.textContent = 'Enter a valid Pre-Founder context ID.';
+      return;
+    }
+    result.textContent = 'Loading authorized record…';
+    try {
+      const data = await api('/api/v1/operator/principal-contexts/' + encodeURIComponent(contextId) + '/chart');
+      if (current !== selection) return;
+      const record = data?.chart?.customer_intelligence;
+      if (!record) {
+        result.textContent = 'Customer intelligence is unavailable for this record.';
+        return;
+      }
+      const timeline = record.timeline.map(({ label, occurred_at }) =>
+        '<li>' + esc(label) + ' · ' + esc(occurred_at) + '</li>').join('');
+      const order = record.commercial;
+      const details = order ? [
+        ['Recorded order', order.service_code],
+        ['Order status', order.status],
+        ['Verified payment recorded', order.paid_at],
+        ['Fulfillment completed', order.completed_at]
+      ].map(([label, value]) => '<dt>' + esc(label) + '</dt><dd>' +
+        esc(value || 'Unavailable') + '</dd>').join('') : '';
+      result.innerHTML = `
+        <h3>Customer Intent Intelligence</h3>
+        <p>${stateBadge(record.intent.status)} · ${esc(record.intent.explanation)}</p>
+        <p class="small">Intent stages: Browser → Searcher → Buyer.
+          ${record.intent.observed_at ? 'Evidence recorded in GalviVault · ' + esc(record.intent.observed_at) : ''}</p>
+        <h3>Customer Journey Timeline</h3>
+        ${timeline ? '<ul>' + timeline + '</ul>' : '<p>No eligible milestones recorded.</p>'}
+        <h3>Commercial Intelligence</h3>
+        ${order ? '<dl>' + details + '</dl>' : '<p>No commercial order recorded for this context.</p>'}
+        <h3>Recommended Next Action</h3>
+        <p>Review the existing case queue and confirm contact eligibility before follow-up.</p>
+      `;
+    } catch {
+      if (current === selection) result.textContent = 'This record could not be opened. Check the context ID and your authorized session.';
+    }
+  });
+}
+function install(){installCustomer360();const host=$('#galviBoard');if(!host)return;$('#refreshGalviBoard')?.addEventListener('click',load);$('#printGalviBoard')?.addEventListener('click',()=>window.print());load();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

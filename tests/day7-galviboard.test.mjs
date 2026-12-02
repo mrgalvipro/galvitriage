@@ -2,7 +2,44 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
+import {DatabaseSync} from 'node:sqlite';
+import {commercialConversion} from '../worker/domain/day7-galviboard-enriched-service.js';
+import {assertTagFreeCare} from '../scripts/assert-tag-free-care.mjs';
 const read=p=>fs.readFileSync(p,'utf8');
+
+test('commercial conversion uses mature D1 orders and withholds small cells', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  try {
+    sqlite.exec('CREATE TABLE gv1_commercial_care_orders (created_at TEXT, paid_at TEXT)');
+    const db = {prepare: sql => ({bind: (...params) => ({
+      all: async () => ({results: sqlite.prepare(sql).all(...params)})
+    })})};
+    const asOf = '2026-12-02T00:00:00Z';
+    const measure = () => commercialConversion(db, asOf);
+    assert.equal((await measure()).state, 'no_mature_orders');
+    const insert = sqlite.prepare('INSERT INTO gv1_commercial_care_orders VALUES (?, ?)');
+    for (let i = 0; i < 10; i++) insert.run('2026-10-20', '2026-11-19');
+    assert.equal((await measure()).state, 'suppressed');
+    for (let i = 0; i < 8; i++) insert.run('2026-10-20', null);
+    insert.run('2026-10-20', '2026-11-20'); // Late.
+    insert.run('2026-10-20', '2026-10-19'); // Earlier than the order.
+    insert.run('2026-11-29', '2026-11-30'); // Immature.
+    insert.run('2026-09-01', '2026-09-05'); // Outside selected cohort.
+    const {eligible, progressed, percent} = await measure();
+    assert.deepEqual({eligible, progressed, percent}, {eligible: 20, progressed: 10, percent: 50});
+    sqlite.exec('DROP TABLE gv1_commercial_care_orders');
+    assert.equal((await measure()).state, 'unavailable');
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('care build rejects marketing analytics transports in shared documents', () => {
+  assert.doesNotThrow(() => assertTagFreeCare(read('index.html')));
+  for (const transport of ['www.googletagmanager.com/gtm.js', 'www.clarity.ms/tag/x', 'window.dataLayer.push({})']) {
+    assert.throws(() => assertTagFreeCare(transport), /Marketing analytics transport/);
+  }
+});
 
 test('GalviBoard 1.0 files exist and parse',()=>{
   for(const p of ['worker/domain/day7-galviboard-service.js','worker/day8-commercial-entry.js','clinician-portal/day7-galviboard.js','clinician-portal/galviboard.html']) assert.ok(fs.existsSync(p),p);

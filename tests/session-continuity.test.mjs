@@ -78,7 +78,7 @@ test('analytics does not create a replacement session after submission', () => {
   const ctx = createSessionContext({ galvitriage_session_submitted: 'true' });
   assert.equal(ctx.getAnalyticsSessionId(), '');
   assert.equal(ctx.localStorage.getItem('galvicare_session_id'), null);
-  assert.match(html, /function trackGalviEvent[\s\S]*session_id:getAnalyticsSessionId\(\)/);
+  assert.doesNotMatch(html, /window\.(?:gtag|clarity|dataLayer)\b/);
   assert.match(html, /function fireGalviEvent[\s\S]*galvicare_session_id:params\.session_id\|\|getAnalyticsSessionId\(\)/);
 });
 

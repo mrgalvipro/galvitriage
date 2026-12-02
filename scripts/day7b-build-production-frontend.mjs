@@ -1,3 +1,4 @@
+import { assertTagFreeCare } from './assert-tag-free-care.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const PRESTRIPE = process.argv.includes('--prestripe');
@@ -43,27 +44,36 @@ const replacements = [
   ],
   [
     "const GALVISCORE_STRIPE_PAYMENT_LINK = 'https://buy.stripe.com/test_bJe7sM5Ze9jdc8qgG253O01';",
-    `const GALVISCORE_STRIPE_PAYMENT_LINK = '${links.GALVISCORE_LIVE_PAYMENT_LINK}';`
+    `const GALVISCORE_STRIPE_PAYMENT_LINK = '${links.GALVISCORE_LIVE_PAYMENT_LINK}';`,
+    defaults.GALVISCORE_LIVE_PAYMENT_LINK
   ],
   [
     "PAYMENT_LINK: 'https://buy.stripe.com/test_00w14odrG1QLdcu9dA53O02'",
-    `PAYMENT_LINK: '${links.GALVISHOT_LIVE_PAYMENT_LINK}'`
+    `PAYMENT_LINK: '${links.GALVISHOT_LIVE_PAYMENT_LINK}'`,
+    defaults.GALVISHOT_LIVE_PAYMENT_LINK
   ],
   [
     "const GALVISIGHT_STRIPE_PAYMENT_LINK = 'https://buy.stripe.com/test_eVq3cw3R63YT6O6ahE53O03';",
-    `const GALVISIGHT_STRIPE_PAYMENT_LINK = '${links.GALVISIGHT_LIVE_PAYMENT_LINK}';`
+    `const GALVISIGHT_STRIPE_PAYMENT_LINK = '${links.GALVISIGHT_LIVE_PAYMENT_LINK}';`,
+    defaults.GALVISIGHT_LIVE_PAYMENT_LINK
   ],
   [
     "const GALVIPATH_STRIPE_PAYMENT_LINK = 'https://buy.stripe.com/test_fZu14ofzO9jd8We1L853O05';",
-    `const GALVIPATH_STRIPE_PAYMENT_LINK = '${links.GALVIPATH_LIVE_PAYMENT_LINK}';`
+    `const GALVIPATH_STRIPE_PAYMENT_LINK = '${links.GALVIPATH_LIVE_PAYMENT_LINK}';`,
+    defaults.GALVIPATH_LIVE_PAYMENT_LINK
   ]
 ];
 
-for (const [from, to] of replacements) {
-  if (!html.includes(from)) {
-    console.error(`BLOCKED — expected production patch anchor not found: ${from.slice(0, 90)}`);
+for (const [qaAnchor, to, liveLink] of replacements) {
+  const productionAnchor = liveLink
+    ? qaAnchor.replace(/https:\/\/buy\.stripe\.com\/test_[^']+/, liveLink)
+    : to;
+  const anchors = [qaAnchor, productionAnchor].filter(anchor => html.includes(anchor));
+  if (anchors.length !== 1 || html.split(anchors[0]).length !== 2) {
+    console.error('BLOCKED — missing or ambiguous production patch anchor.');
     process.exit(3);
   }
+  const [from] = anchors;
   html = html.replace(from, to);
 }
 
@@ -92,6 +102,7 @@ if (!PRESTRIPE) {
 }
 
 const output = PRESTRIPE ? 'index.production.prestripe.html' : 'index.production.html';
+assertTagFreeCare(html);
 writeFileSync(output, html, 'utf8');
 console.log(PRESTRIPE
   ? `PASS — ${output} generated with Production Worker, QA controls hidden, TEST Stripe links removed, and four explicit LIVE-link placeholders.`

@@ -36,10 +36,10 @@ jobs:
           set -euo pipefail
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
+          import { assertTagFreeCare } from './scripts/assert-tag-free-care.mjs';
           const html=fs.readFileSync('dist-qa/index.html','utf8');
+          assertTagFreeCare(html);
           const required=[
-            'G-V5ZPM5L19T',
-            'xswd8m446z',
             'https://calendly.com/galvilpro/galviclinic-day7c-qa',
             'GALVICARE QA / TEST ENVIRONMENT — NO LIVE PAYMENTS',
             'https://galvicare-triage-intake.mrgalvipro.workers.dev'
