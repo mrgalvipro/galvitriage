@@ -2,20 +2,20 @@ name: Day 7B Production Critical Path
 
 on:
   workflow_dispatch:
-  push:
-    branches: [qa-revamped-galvicare-0-5]
-    paths:
-      - 'scripts/day7b-d1-api.mjs'
-      - 'scripts/day7b-verify-production-runtime-isolation.mjs'
-      - 'scripts/day7b-build-production-frontend.mjs'
-      - 'migrations/production/**'
-      - '.github/workflows/day7b-production-critical-path.yml'
+    inputs:
+      approve_production:
+        description: Approve this run to access production D1
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   production-critical-path:
+    if: github.event_name == 'workflow_dispatch' && inputs.approve_production && github.ref == 'refs/heads/qa-revamped-galvicare-0-5'
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -27,17 +27,17 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Production D1 GREEN
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node scripts/day7b-d1-api.mjs
-
       - name: Production security and isolation GREEN
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/day7b-verify-production-runtime-isolation.mjs
+
+      - name: Production D1 GREEN
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/day7b-d1-api.mjs
 
       - name: Generate Production pre-Stripe frontend
         run: |

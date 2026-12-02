@@ -164,8 +164,10 @@ jobs:
           set -euo pipefail
           test -n "$PORTAL_URL"
           shell_status="$(curl -sS -o /tmp/day9-shell.html -w '%{http_code}' "$PORTAL_URL")"
-          test "$shell_status" = "200"
-          grep -q 'Business Physician Workspace' /tmp/day9-shell.html
+          if [[ "$shell_status" != 200 ]] || ! grep -Fq '<title>GalviStudio QA Operator Workspace</title>' /tmp/day9-shell.html; then
+            echo "::error::Expected the QA operator login shell; received HTTP $shell_status."
+            exit 1
+          fi
 
           for path in \
             'api/v1/operator/day9/historical-import/plan' \
@@ -178,9 +180,12 @@ jobs:
             else
               status="$(curl -sS -o /tmp/day9-protected.json -w '%{http_code}' "${PORTAL_URL}${path}")"
             fi
-            test "$status" = "401"
-            grep -q 'GV_AUTH_REQUIRED' /tmp/day9-protected.json
-            ! grep -Eqi 'historical_founder_context|founder_intelligence|source_artifact|genome' /tmp/day9-protected.json
+            if [[ "$status" != 401 ]] || ! grep -Fq 'GV_AUTH_REQUIRED' /tmp/day9-protected.json ||
+              grep -Eqi 'historical_founder_context|founder_intelligence|source_artifact|genome' /tmp/day9-protected.json; then
+              echo "::error::Protected route $path did not return the expected redacted HTTP 401 (received $status)."
+              exit 1
+            fi
+            echo "PASS: $path returned redacted HTTP 401."
           done
 
       - name: Prove public GalviCare QA remains healthy

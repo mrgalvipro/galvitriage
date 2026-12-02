@@ -75,8 +75,13 @@ jobs:
           # qa-frontend-worker.js is intentionally excluded here: it is owned by the
           # signed Day 7 GalviCare QA release gate and carries the already-proven
           # Phase-B operating-Founder presentation correction. Day 8 does not deploy it.
+          # Accept the signed care shell or the exact reviewed tag-free successor.
+          if ! git diff --quiet "$SIGNED_DAY5_ACTIVE_CARE_SHA" "$GITHUB_SHA" -- index.html; then
+            test "$(git rev-parse "$GITHUB_SHA:index.html")" = "49093cf1241774515ef7b692b0a85aae1495bb99"
+            node --input-type=module -e "import { readFileSync } from 'node:fs'; import { assertTagFreeCare } from './scripts/assert-tag-free-care.mjs'; assertTagFreeCare(readFileSync('index.html', 'utf8'));"
+          fi
           git diff --exit-code "$SIGNED_DAY5_ACTIVE_CARE_SHA" "$GITHUB_SHA" -- \
-            index.html worker/worker.js worker/production-entry.js \
+            worker/worker.js worker/production-entry.js \
             worker/day7d-engine.js worker/day7d-runtime.js \
             day7c-browser-observability.js day7d-browser-customer-intelligence.js \
             wrangler.production.jsonc wrangler.day7d.json wrangler.qa-frontend.jsonc
