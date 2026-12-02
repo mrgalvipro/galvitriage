@@ -37,7 +37,12 @@
   <section class="card no-print" aria-labelledby="customer360Heading">
     <h2 id="customer360Heading">Customer Intelligence 360</h2>
     <form id="customer360Lookup" autocomplete="off">
-      <label for="customer360Context">Pre-Founder context ID</label>
+      <label for="customer360Path">Journey path</label>
+      <select id="customer360Path">
+        <option value="pre_founder">Pre-Founder</option>
+        <option value="operating">Operating Business</option>
+      </select>
+      <label for="customer360Context" id="customer360ContextLabel">Pre-Founder context ID</label>
       <input id="customer360Context" required maxlength="128">
       <button type="submit">Open record</button>
       <button id="customer360Clear" type="button">Clear record</button>

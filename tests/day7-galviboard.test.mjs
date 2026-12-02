@@ -4,8 +4,50 @@ import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {commercialConversion} from '../worker/domain/day7-galviboard-enriched-service.js';
+import {buildCustomerIntelligence, hasCustomer360Grant} from '../worker/day8-commercial-entry.js';
 import {assertTagFreeCare} from '../scripts/assert-tag-free-care.mjs';
 const read=p=>fs.readFileSync(p,'utf8');
+
+test('Customer 360 requires an active grant for the exact operator, path and record', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  try {
+    sqlite.exec(read('migrations/day8/0008_customer_360_grants.sql'));
+    const db = {prepare: sql => ({bind: (...params) => ({
+      first: async () => sqlite.prepare(sql).get(...params)
+    })})};
+    const insert = sqlite.prepare('INSERT INTO gv8_customer_360_grants VALUES (?,?,?,?,?,?,?,?,?)');
+    insert.run('g1','assigned','operating','record','case_assignment','owner','2026-10-01',null,null);
+    insert.run('g2','exec','operating','record','executive_grant','owner','2026-10-01','2026-11-01',null);
+    insert.run('g3','revoked','operating','record','case_assignment','owner','2026-10-01',null,'2026-10-02');
+    const check = (op,path,key) => hasCustomer360Grant(db,op,path,key,'2026-11-01T00:00:00Z');
+    assert.equal(await check('assigned','operating','record'),true);
+    assert.equal(await check('assigned','pre_founder','record'),false);
+    assert.equal(await check('assigned','operating','other'),false);
+    assert.equal(await check('exec','operating','record'),false);
+    assert.equal(await check('revoked','operating','record'),false);
+    assert.equal(await check('unassigned','operating','record'),false);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('Operating Business Customer 360 shows only confirmed D1 milestones and approved commercial fields', () => {
+  const opened_at = '2026-10-20T00:00:00Z';
+  const created_at = '2026-10-21T00:00:00Z';
+  const record = buildCustomerIntelligence({}, null, {opened_at});
+  assert.equal(record.intent.status, 'Unknown');
+  assert.equal(record.commercial, null);
+  assert.deepEqual(record.timeline.map(event => event.label), ['Business Health Record opened']);
+  const checkout = buildCustomerIntelligence({}, {
+    created_at, status: 'checkout_started', service_code: 'synthetic',
+    purchaser_email_normalized: 'fixture@example.invalid'
+  }, {opened_at});
+  assert.equal(checkout.intent.status, 'Buyer');
+  assert.equal(checkout.commercial.paid_at, null);
+  assert.doesNotMatch(JSON.stringify(checkout), /example\.invalid/);
+  assert.deepEqual(checkout.timeline.map(event => event.label),
+    ['Business Health Record opened', 'Commercial order recorded']);
+});
 
 test('commercial conversion uses mature D1 orders and withholds small cells', async () => {
   const sqlite = new DatabaseSync(':memory:');

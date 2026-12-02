@@ -73,8 +73,10 @@ async function load(){const host=$('#galviBoard');if(!host||loading)return;loadi
 function installCustomer360() {
   const form = $('#customer360Lookup');
   const input = $('#customer360Context');
+  const path = $('#customer360Path');
+  const label = $('#customer360ContextLabel');
   const result = $('#customer360Record');
-  if (!form || !input || !result) return;
+  if (!form || !input || !path || !label || !result) return;
   let selection = 0;
 
   function clear() {
@@ -84,20 +86,24 @@ function installCustomer360() {
   }
 
   $('#customer360Clear').addEventListener('click', clear);
+  path.addEventListener('change', () => {
+    clear();
+    label.textContent = path.value === 'operating' ? 'Business Medical Record ID' : 'Pre-Founder context ID';
+  });
   window.addEventListener('pagehide', clear);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const current = ++selection;
     const contextId = input.value.trim();
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(contextId)) {
-      result.textContent = 'Enter a valid Pre-Founder context ID.';
+      result.textContent = 'Enter a valid record ID for the selected journey.';
       return;
     }
     result.textContent = 'Loading authorized record…';
     try {
-      const data = await api('/api/v1/operator/principal-contexts/' + encodeURIComponent(contextId) + '/chart');
+      const journey = path.value === 'operating' ? 'operating' : 'pre_founder';
+      const record = await api('/api/v1/operator/galviboard/customer-360/' + journey + '/' + encodeURIComponent(contextId));
       if (current !== selection) return;
-      const record = data?.chart?.customer_intelligence;
       if (!record) {
         result.textContent = 'Customer intelligence is unavailable for this record.';
         return;
