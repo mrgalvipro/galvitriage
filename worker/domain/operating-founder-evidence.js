@@ -22,7 +22,7 @@ export async function operatingFounderEvidence(db, bmrId, operatorId, asOf) {
   `).bind(bmrId,operatorId,asOf,asOf).first();
   if (!source?.source_session) return {status:'no_authorized_link'};
   const read = async (sql, ...params) => (await db.prepare(sql).bind(source.source_session,...params).all()).results || [];
-  const [context, clarifications, observations] = await Promise.all([
+  const [context, clarifications, observations, savedSnapshot] = await Promise.all([
     read(`SELECT evidence_key,substr(raw_value,1,700) AS value,updated_at
       FROM day7d_context_evidence WHERE session_id=? AND product='GalviTriage'
         AND evidence_key IN (${CONTEXT_KEYS.map(() => '?').join(',')})
@@ -33,7 +33,15 @@ export async function operatingFounderEvidence(db, bmrId, operatorId, asOf) {
       ORDER BY julianday(updated_at) DESC,followup_id LIMIT 12`, 'Skipped for now — no additional evidence supplied.'),
     read(`SELECT observation_type,substr(statement,1,700) AS statement,rules_version,updated_at
       FROM day7d_observations WHERE session_id=? AND observation_type IN ('alignment','divergence')
-      ORDER BY julianday(updated_at) DESC,observation_id LIMIT 8`)
+      ORDER BY julianday(updated_at) DESC,observation_id LIMIT 8`),
+    db.prepare(`SELECT snapshot_json,lifecycle_assessment_json FROM gv1_founder_snapshots
+      WHERE bmr_id=? AND validation_status IN ('accepted','needs_review')
+      ORDER BY version_no DESC,created_at DESC LIMIT 1`).bind(bmrId).first()
   ]);
-  return {status:'available', context, clarifications, observations};
+  const parse = value => { try { return JSON.parse(value); } catch { return null; } };
+  const founder_snapshot = savedSnapshot && {
+    snapshot:parse(savedSnapshot.snapshot_json),
+    lifecycle_assessment:parse(savedSnapshot.lifecycle_assessment_json)
+  };
+  return {status:'available', context, clarifications, observations, founder_snapshot};
 }

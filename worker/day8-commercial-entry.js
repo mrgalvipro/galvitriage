@@ -202,7 +202,7 @@ export default {async fetch(request,env,executionContext){
         throw new GVError('GV_SCOPE_MISMATCH','Linked Founder Development evidence is required.',409);
       }
       const shot = await generateFounderShot(env,ctx,results[0].context_id,{role:'business_physician',id:identity.operator_id});
-      return wrap(success(ctx,{snapshot:shot.snapshot, validation_status:shot.validation_status,version_no:shot.version_no},201,'created'));
+      return wrap(success(ctx,{snapshot:shot.snapshot, lifecycle_assessment:shot.lifecycle_assessment, validation_status:shot.validation_status,version_no:shot.version_no},201,'created'));
     }
     const recordMatch = path.match(CUSTOMER_360);
     if (request.method === 'GET' && recordMatch) {

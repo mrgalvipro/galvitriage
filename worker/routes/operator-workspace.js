@@ -39,6 +39,7 @@ async function canonicalGalviChart(env,core,care){
       overview:{
         founder_name:text(`${core.first_name||''} ${core.last_name||''}`),venture_name:core.venture_name,lifecycle_status:core.lifecycle_status,
         current_stage:core.current_stage||null,galviscore:score?.overall_score??score?.score??null,acuity_score:score?.acuity_score??null,
+        dimension_scores:score?.dimension_scores||score?.category_scores||{},
         acuity_band:text(score?.acuity_band),clinical_confidence:score?.clinical_confidence??null,classification:text(score?.classification),lowest_category:text(score?.lowest_category)
       },
       health:{galvishot_findings:shotFindings,galvisight_summary:sightSummary,risks:strings(sight?.content?.risks||sight?.content?.strategic_risks,5),opportunities:strings(sight?.content?.opportunities||sight?.content?.recommended_actions,5)},

@@ -41,6 +41,9 @@ test('Operating Business founder evidence requires an active grant and unambiguo
     sqlite.exec(`
       CREATE TABLE gv1_assessment_sessions (session_id,bmr_id,source,client_session_key,started_at);
       CREATE TABLE gv1_evidence_items (bmr_id,evidence_type,source_product,source_reference,content_json);
+      CREATE TABLE gv1_founder_snapshots (bmr_id,snapshot_json,lifecycle_assessment_json,validation_status,version_no,created_at);
+      INSERT INTO gv1_founder_snapshots VALUES ('bmr','{"founder_identity":"Local founder"}','{"classification":"operating"}','accepted',1,'2026-10-01');
+      INSERT INTO gv1_founder_snapshots VALUES ('other-bmr','{"founder_identity":"Other founder"}','{}','accepted',2,'2026-10-02');
       CREATE TABLE day7d_context_evidence (session_id,product,evidence_key,raw_value,updated_at);
       CREATE TABLE clinical_followups (session_id,product,followup_id,question_text,answer,updated_at);
       CREATE TABLE day7d_observations (session_id,observation_id,observation_type,statement,rules_version,updated_at);
@@ -58,6 +61,8 @@ test('Operating Business founder evidence requires an active grant and unambiguo
     const get = operator => operatingFounderEvidence(db,'bmr',operator,'2026-11-01');
     assert.equal((await get('unassigned')).status,'no_authorized_link');
     const evidence = await get('assigned');
+    assert.equal(evidence.founder_snapshot.snapshot.founder_identity,'Local founder');
+    assert.equal(evidence.founder_snapshot.lifecycle_assessment.classification,'operating');
     assert.equal(evidence.context.length,1);
     assert.equal(evidence.context[0].value,'Revenue');
     assert.equal(evidence.clarifications[0].answer,'New evidence');

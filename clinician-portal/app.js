@@ -76,7 +76,12 @@ async function openClinicRecord(kind,id,feedback){
       $('#prefounderChart').hidden = true;
       founderHost.hidden = false;
       const sections=chart.galvichart?.sections||{},overview=sections.overview||{},health=sections.health||{};
-      const renderSnapshot=window.GalviClinicPreFounder.renderFounderSnapshot;
+      const {renderFounderSnapshot:renderSnapshot,renderScoreRows}=window.GalviClinicPreFounder;
+      const evidence=chart.founder_development_evidence||{};
+      const presentingRows=[
+        ...arr(evidence.context).map(item=>[item.evidence_key.replaceAll('_',' '),item.value]),
+        ...arr(evidence.clarifications).map(item=>[item.question,item.answer])
+      ];
       founderHost.innerHTML = `<h2>${esc($('#chartTitle').textContent)} — Founder GalviChart™</h2>
         <p><strong>Record:</strong> Operating Business · <code>${esc(id)}</code></p>
         <section class="card"><h3>Encounter reason</h3>${kv('Status',overview.lifecycle_status)}
@@ -84,13 +89,15 @@ async function openClinicRecord(kind,id,feedback){
           <button type="button" data-operating-founder-shot>Generate / Refresh FounderShot™</button>
           <p class="msg" data-operating-founder-message aria-live="polite"></p>
         </section>
-        <div data-operating-founder-result>${renderSnapshot(null)}</div>
+        <div data-operating-founder-result>${renderSnapshot(evidence.founder_snapshot)}</div>
         <section class="card"><h3>Founder Readiness</h3>
           ${kv('GalviScore',overview.galviscore==null?null:`${overview.galviscore}/100`)}
           ${kv('Acuity',overview.acuity_score==null?null:`${overview.acuity_score}/100 · ${overview.acuity_band||'—'}`)}
           ${kv('Clinical Confidence',overview.clinical_confidence==null?null:`${overview.clinical_confidence}%`)}
+          ${renderScoreRows(overview.dimension_scores)}
         </section>
-        <section class="card"><h3>What the patient asked GalviCare for help with</h3>${renderFounderDevelopmentEvidence(true)}</section>
+        <section class="card"><h3>What the patient asked GalviCare for help with</h3><ul>${presentingRows.map(([question,answer])=>`<li><strong>${esc(question)}:</strong> ${esc(answer)}</li>`).join('')||'<li>No presenting concern text was recorded.</li>'}</ul>
+          <p class="small">These inputs are longitudinal presenting-context evidence. They inform clinician/AI interpretation and care routing.</p></section>
         <section class="card"><h3>GalviGuide™ evidence-bound interpretation</h3>
           <p>${esc(health.galvisight_summary||'No governed interpretation available.')}</p>
         </section>
