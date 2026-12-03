@@ -1,0 +1,66 @@
+name: GalviBoard QA Test 17 acceptance evidence
+on:
+  push:
+    branches: [qa-revamped-galvicare-0-5]
+    paths: [.github/workflows/galviboard-test17-qa-evidence.yml]
+permissions:
+  contents: read
+jobs:
+  fixture-evidence:
+    if: github.repository == 'mrgalvipro/galvitriage' && github.ref == 'refs/heads/qa-revamped-galvicare-0-5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: qa
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Grant Test 17 in QA and reconcile the captured cohort
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '.vars.ENVIRONMENT == "qa" and ([.d1_databases[] | select(.binding == "DB") | .database_name] == ["galvivault-0-5-qa"])' wrangler.day8.json > /dev/null
+          run_query() {
+            npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day8.json --command "$1" --json
+          }
+          grant_sql=$(cat <<'SQL'
+          INSERT OR IGNORE INTO gv8_customer_360_grants
+            (grant_id, operator_id, journey_path, record_id, grant_kind, granted_by, granted_at, expires_at)
+          SELECT 'qa_galviboard_test17_launch', o.operator_id, 'pre_founder', c.context_id,
+                 'case_assignment', 'qa_release_owner', strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                 strftime('%Y-%m-%dT%H:%M:%fZ','now','+14 days')
+          FROM gv8_operator_credentials o
+          JOIN gv1_principal_contexts c ON c.context_id='ctx_42be52f7ab3742988242073e114ad855'
+          JOIN gv1_founders f ON f.founder_id=c.founder_id
+          WHERE o.operator_id='op_mrgalvipro_qa' AND o.status='active' AND o.role='business_physician'
+            AND lower(trim(f.first_name))='test 17' AND lower(trim(f.last_name))='tester'
+            AND c.lifecycle_state='pre_founder' AND c.record_mode='principal_only'
+            AND c.venture_id IS NULL AND c.bmr_id IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM gv8_customer_360_grants g
+              WHERE g.operator_id=o.operator_id AND g.journey_path='pre_founder' AND g.record_id=c.context_id
+            );
+          SQL
+          )
+          run_query "$grant_sql" > /dev/null
+          run_query "SELECT COUNT(*) AS active_grant FROM gv8_customer_360_grants WHERE grant_id='qa_galviboard_test17_launch' AND operator_id='op_mrgalvipro_qa' AND journey_path='pre_founder' AND record_id='ctx_42be52f7ab3742988242073e114ad855' AND grant_kind='case_assignment' AND revoked_at IS NULL AND julianday(granted_at) <= julianday('now') AND julianday(expires_at) > julianday('now');" \
+            | jq -e '.[0].results[0] | select(.active_grant == 1)'
+          cohort_sql=$(cat <<'SQL'
+          WITH cohort AS (
+            SELECT julianday(created_at) AS opened, julianday(paid_at) AS paid
+            FROM gv1_commercial_care_orders
+            WHERE julianday(created_at) BETWEEN julianday('2026-12-03T00:57:52.111Z') - 60
+                                           AND julianday('2026-12-03T00:57:52.111Z') - 30
+          )
+          SELECT COUNT(*) AS orders_in_window,
+                 COUNT(CASE WHEN paid >= opened AND paid - opened <= 30 THEN 1 END) AS paid_in_30_days
+          FROM cohort;
+          SQL
+          )
+          run_query "$cohort_sql" | jq -e '.[0].results[0] | if .orders_in_window == 0 then {cohort_check:"no_mature_orders",orders_in_window:0,paid_in_30_days:0} elif .paid_in_30_days < 10 or (.orders_in_window - .paid_in_30_days) < 10 then {cohort_check:"suppressed"} else . + {cohort_check:"available"} end'
