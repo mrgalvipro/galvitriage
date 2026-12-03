@@ -5,6 +5,8 @@ import { getDay5Timeline } from '../domain/day5-timeline-service.js';
 import { acceptedArtifactReviewCandidates } from '../domain/day5-artifact-review-service.js';
 import { composeFounderIntelligenceContext, getFounderHealthProjection, importHistoricalFounder, planHistoricalImport, sanitizeIntelligenceReference } from '../domain/founder-history-service.js';
 
+import { operatingFounderEvidence } from '../domain/operating-founder-evidence.js';
+
 const first=(db,sql,...p)=>db.prepare(sql).bind(...p).first();
 const all=async(db,sql,...p)=>(await db.prepare(sql).bind(...p).all()).results||[];
 const text=v=>String(v??'').trim();
@@ -262,7 +264,13 @@ export async function handleOperatorWorkspace(request,env,ctx,path,identity){
     let historical_founder_context=null,historical_context_error=null;
     try{historical_founder_context=await getFounderHealthProjection(env,bmrId);}catch(error){historical_context_error={code:'GV_OPTIONAL_PROJECTION_UNAVAILABLE',correlation_id:ctx.correlation};}
     const galvichart=await canonicalGalviChart(env,core,care);
-    return success(ctx,{identity:{founder:{founder_id:core.founder_id,first_name:core.first_name,last_name:core.last_name,email:core.email},venture:{venture_id:core.venture_id,venture_name:core.venture_name,stage:core.stage,industry:core.industry},bmr:{bmr_id:core.bmr_id,lifecycle_status:core.lifecycle_status,record_version:core.record_version,current_session_id:core.current_session_id,opened_at:core.opened_at,updated_at:core.updated_at}},galvichart,sessions,evidence,reasoning,care,timeline,historical_founder_context,historical_context_error});
+    let founder_development_evidence;
+    try {
+      founder_development_evidence = await operatingFounderEvidence(env.DB,bmrId,identity.operator_id,new Date().toISOString());
+    } catch {
+      founder_development_evidence = {status:'source_unavailable'};
+    }
+    return success(ctx,{identity:{founder:{founder_id:core.founder_id,first_name:core.first_name,last_name:core.last_name,email:core.email},venture:{venture_id:core.venture_id,venture_name:core.venture_name,stage:core.stage,industry:core.industry},bmr:{bmr_id:core.bmr_id,lifecycle_status:core.lifecycle_status,record_version:core.record_version,current_session_id:core.current_session_id,opened_at:core.opened_at,updated_at:core.updated_at}},galvichart,sessions,evidence,reasoning,care,timeline,historical_founder_context,historical_context_error,founder_development_evidence});
   }
   return null;
 }

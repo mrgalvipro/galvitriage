@@ -106,14 +106,36 @@ function projectedTimeline(){
 }
 function renderTimeline(){const items=projectedTimeline();return `<div class="clinical-projection"><h2>Longitudinal Timeline</h2>${items.length?items.map(timelineCard).join(''):empty('timeline events')}</div>`;}
 function evidenceCard(x){const value=first(x,['value_text','safe_summary','content','statement'],'—');return `<article class="card record evidence-entry"><h3>${esc(first(x,['source_reference','source_ref','evidence_type'],'Evidence'))}</h3>${kv('Evidence ID',first(x,['evidence_id','id']))}${kv('Type',first(x,['evidence_type','value_type','source_type']))}${kv('Source',first(x,['source_product','source_type']))}${kv('Source reference',first(x,['source_reference','source_ref']))}${kv('Value',typeof value==='object'?JSON.stringify(value):value)}${kv('Confidence',first(x,['confidence']))}${kv('Version',first(x,['evidence_version','version_no','version']))}${kv('Captured / created',first(x,['captured_at','created_at','observed_at']))}</article>`;}
-function renderEvidence(){const items=arr(chart.evidence);return `<div class="clinical-projection"><h2>Evidence & Source Material</h2>${items.length?items.map(evidenceCard).join(''):empty('evidence records')}</div>`;}
+function renderFounderDevelopmentEvidence(open=false){
+  const evidence = chart.founder_development_evidence;
+  const sectionStart = `<details class="card founder-development-evidence"${open?' open':''}><summary><strong>Founder Development Evidence</strong></summary>`;
+  if (evidence?.status !== 'available') {
+    return sectionStart + '<p>Linked founder evidence is unavailable for this record or access scope.</p></details>';
+  }
+  const labels = {
+    highest_impact_area:'Highest impact area', biggest_challenge:'Biggest challenge',
+    one_30_day_problem:'30-day priority', growth_blocker:'Growth blocker',
+    feels_broken:'What feels broken', keeps_up_at_night:'Main concern'
+  };
+  const context = evidence.context.map(item => kv(labels[item.evidence_key] || 'Stated priority',item.value)).join('');
+  const clarifications = evidence.clarifications.map(item =>
+    `<article class="record">${kv('Product',item.product)}${kv('Question',item.question)}${kv('Founder response',item.answer)}${kv('Updated',item.updated_at)}</article>`).join('');
+  const observations = evidence.observations.map(item =>
+    `<article class="record">${kv(item.observation_type==='divergence'?'Variance to review':'Alignment',item.statement)}${kv('Rule version',item.rules_version)}${kv('Updated',item.updated_at)}</article>`).join('');
+  return sectionStart + `<p>Compare the founder’s account with the assessment before confirming a root cause or considering an FDI/SPUR recommendation.</p>
+    <h3>What the founder asked for</h3>${context || empty('linked stated priorities')}
+    <h3>GalviScore, GalviShot and GalviSight clarifications</h3>${clarifications || empty('linked clarifying answers')}
+    <h3>Stated versus assessed</h3>${observations || empty('linked comparison observations')}
+    <p>Review any variance with the founder and record the confirmed conclusion through the existing Findings and Care Plan workflow.</p></details>`;
+}
+function renderEvidence(){const items=arr(chart.evidence);return `<div class="clinical-projection"><h2>Evidence & Source Material</h2>${renderFounderDevelopmentEvidence(true)}${items.length?items.map(evidenceCard).join(''):empty('evidence records')}</div>`;}
 function renderHistoricalContext(){const f=chart.historical_founder_context;if(!f)return chart.historical_context_error?`<section class="card"><h2>Historical Founder Context / FHR</h2><p>Optional historical context is temporarily unavailable. Correlation ID: ${esc(chart.historical_context_error.correlation_id)}</p></section>`:'';const facts=[...Object.values(f.founder_snapshot||{}),...Object.values(f.genome||{})];return `<section class="card historical-founder-context"><h2>Historical Founder Context / FHR</h2><p><strong>Historical Founder Context — FCD/GalviShot, as of ${esc(f.context_as_of||'source version')}</strong></p><p>This governed history is context only; it is not a current finding, recommendation, treatment, or outcome.</p>${facts.map(x=>`<article class="record">${kv('Historical value',x.value)}${kv('As of',x.as_of)}${kv('Evidence',x.evidence_ref)}${kv('Observation',x.observation_ref)}${kv('Source',x.source_ref)}</article>`).join('')||empty('historical founder observations')}</section>`;}
 function render(i){const p=$('#panel');if(!chart)return;
  if(i===0)p.innerHTML=`<div class=grid><div class=card><h3>BMR</h3><p>${esc(chart.identity.bmr.bmr_id)}</p><p>${esc(chart.identity.bmr.lifecycle_status)} · v${esc(chart.identity.bmr.record_version)}</p></div><div class=card><h3>Venture</h3><p>${esc(chart.identity.venture.venture_name)}</p></div></div>${renderHistoricalContext()}${chart.active_care_error?`<div class=card><strong>Active-care projection:</strong> ${esc(chart.active_care_error.message)}</div>`:''}`;
  else if(i===1)p.innerHTML=renderTimeline();
  else if(i===2)p.innerHTML=renderEvidence();
  else if(i===3)p.innerHTML=renderReasoning()+(window.operator.role==='business_physician'?governanceForm():'');
- else if(i===4)p.innerHTML=renderCare()+careForms();
+ else if(i===4)p.innerHTML=renderFounderDevelopmentEvidence()+renderCare()+careForms();
  else if(i===5)p.innerHTML=noteForm()+activeCareEncounterForms();
  else p.innerHTML=outcomeForms();
  bindActions();

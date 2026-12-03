@@ -6,7 +6,42 @@ import {DatabaseSync} from 'node:sqlite';
 import {commercialConversion} from '../worker/domain/day7-galviboard-enriched-service.js';
 import {buildCustomerIntelligence, hasCustomer360Grant, operatingProductPayments} from '../worker/day8-commercial-entry.js';
 import {assertTagFreeCare} from '../scripts/assert-tag-free-care.mjs';
+import {operatingFounderEvidence} from '../worker/domain/operating-founder-evidence.js';
 const read=p=>fs.readFileSync(p,'utf8');
+
+test('Operating Business founder evidence requires an active grant and unambiguous session lineage', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  try {
+    sqlite.exec(read('migrations/day8/0008_customer_360_grants.sql'));
+    sqlite.exec(`
+      CREATE TABLE gv1_assessment_sessions (session_id,bmr_id,source,client_session_key,started_at);
+      CREATE TABLE day7d_context_evidence (session_id,product,evidence_key,raw_value,updated_at);
+      CREATE TABLE clinical_followups (session_id,product,followup_id,question_text,answer,updated_at);
+      CREATE TABLE day7d_observations (session_id,observation_id,observation_type,statement,rules_version,updated_at);
+      INSERT INTO gv1_assessment_sessions VALUES ('s1','bmr','galvicare','galvicare:legacy','2026-10-01');
+      INSERT INTO gv8_customer_360_grants VALUES ('g1','assigned','operating','bmr','case_assignment','owner','2026-10-01',NULL,NULL);
+      INSERT INTO day7d_context_evidence VALUES ('legacy','GalviTriage','biggest_challenge','Revenue','2026-10-01');
+      INSERT INTO day7d_context_evidence VALUES ('other','GalviTriage','biggest_challenge','Wrong record','2026-10-01');
+      INSERT INTO clinical_followups VALUES ('legacy','GalviShot','f1','What changed?','New evidence','2026-10-02');
+      INSERT INTO day7d_observations VALUES ('legacy','o1','divergence','Cash needs review','v1','2026-10-02');
+    `);
+    const db = {prepare: sql => ({bind: (...args) => ({
+      first: async () => sqlite.prepare(sql).get(...args),
+      all: async () => ({results: sqlite.prepare(sql).all(...args)})
+    })})};
+    const get = operator => operatingFounderEvidence(db,'bmr',operator,'2026-11-01');
+    assert.equal((await get('unassigned')).status,'no_authorized_link');
+    const evidence = await get('assigned');
+    assert.equal(evidence.context.length,1);
+    assert.equal(evidence.context[0].value,'Revenue');
+    assert.equal(evidence.clarifications[0].answer,'New evidence');
+    assert.equal(evidence.observations[0].observation_type,'divergence');
+    sqlite.exec("INSERT INTO gv1_assessment_sessions VALUES ('s2','other-bmr','galvicare','galvicare:legacy','2026-10-02')");
+    assert.equal((await get('assigned')).status,'no_authorized_link');
+  } finally {
+    sqlite.close();
+  }
+});
 
 test('Operating Business product payments require exact canonical session lineage and provider evidence', async () => {
   const sqlite = new DatabaseSync(':memory:');

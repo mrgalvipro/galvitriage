@@ -1,0 +1,36 @@
+const CONTEXT_KEYS = [
+  'highest_impact_area', 'biggest_challenge', 'one_30_day_problem',
+  'growth_blocker', 'feels_broken', 'keeps_up_at_night'
+];
+
+export async function operatingFounderEvidence(db, bmrId, operatorId, asOf) {
+  const source = await db.prepare(`
+    SELECT substr(s.client_session_key,11) AS source_session
+    FROM gv1_assessment_sessions s
+    WHERE s.bmr_id=? AND s.source='galvicare' AND s.client_session_key LIKE 'galvicare:%'
+      AND length(s.client_session_key)>10
+      AND NOT EXISTS (SELECT 1 FROM gv1_assessment_sessions other
+        WHERE other.client_session_key=s.client_session_key AND other.bmr_id<>s.bmr_id)
+      AND EXISTS (SELECT 1 FROM gv8_customer_360_grants g
+        WHERE g.operator_id=? AND g.journey_path='operating' AND g.record_id=s.bmr_id
+          AND g.revoked_at IS NULL AND julianday(g.granted_at)<=julianday(?)
+          AND (g.expires_at IS NULL OR julianday(g.expires_at)>julianday(?)))
+    ORDER BY julianday(s.started_at) DESC,s.session_id DESC LIMIT 1
+  `).bind(bmrId,operatorId,asOf,asOf).first();
+  if (!source?.source_session) return {status:'no_authorized_link'};
+  const read = async (sql, ...params) => (await db.prepare(sql).bind(source.source_session,...params).all()).results || [];
+  const [context, clarifications, observations] = await Promise.all([
+    read(`SELECT evidence_key,substr(raw_value,1,700) AS value,updated_at
+      FROM day7d_context_evidence WHERE session_id=? AND product='GalviTriage'
+        AND evidence_key IN (${CONTEXT_KEYS.map(() => '?').join(',')})
+      ORDER BY evidence_key`, ...CONTEXT_KEYS),
+    read(`SELECT product,substr(question_text,1,350) AS question,substr(answer,1,700) AS answer,updated_at
+      FROM clinical_followups WHERE session_id=? AND product IN ('GalviScore','GalviShot','GalviSight')
+        AND trim(coalesce(answer,''))<>'' AND answer<>?
+      ORDER BY julianday(updated_at) DESC,followup_id LIMIT 12`, 'Skipped for now — no additional evidence supplied.'),
+    read(`SELECT observation_type,substr(statement,1,700) AS statement,rules_version,updated_at
+      FROM day7d_observations WHERE session_id=? AND observation_type IN ('alignment','divergence')
+      ORDER BY julianday(updated_at) DESC,observation_id LIMIT 8`)
+  ]);
+  return {status:'available', context, clarifications, observations};
+}
