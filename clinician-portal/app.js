@@ -75,11 +75,28 @@ async function openClinicRecord(kind,id,feedback){
       if (window.operator!==operator || selected!==id || !founderHost || chart?.identity?.bmr?.bmr_id!==id) return;
       $('#prefounderChart').hidden = true;
       founderHost.hidden = false;
+      const sections=chart.galvichart?.sections||{},overview=sections.overview||{},health=sections.health||{};
+      const renderSnapshot=window.GalviClinicPreFounder.renderFounderSnapshot;
       founderHost.innerHTML = `<h2>${esc($('#chartTitle').textContent)} — Founder GalviChart™</h2>
-        <p>Operating Business record · ${esc(id)}</p>${renderFounderDevelopmentEvidence(true)}
-        <button type="button" data-operating-founder-shot>Generate / Refresh FounderShot™</button>
-        <div data-operating-founder-result aria-live="polite"></div>
-        <button type="button" data-open-operating-bmr>Open Business Medical Record</button>`;
+        <p><strong>Record:</strong> Operating Business · <code>${esc(id)}</code></p>
+        <section class="card"><h3>Encounter reason</h3>${kv('Status',overview.lifecycle_status)}
+          ${kv('Current stage',overview.current_stage)}
+          <button type="button" data-operating-founder-shot>Generate / Refresh FounderShot™</button>
+          <p class="msg" data-operating-founder-message aria-live="polite"></p>
+        </section>
+        <div data-operating-founder-result>${renderSnapshot(null)}</div>
+        <section class="card"><h3>Founder Readiness</h3>
+          ${kv('GalviScore',overview.galviscore==null?null:`${overview.galviscore}/100`)}
+          ${kv('Acuity',overview.acuity_score==null?null:`${overview.acuity_score}/100 · ${overview.acuity_band||'—'}`)}
+          ${kv('Clinical Confidence',overview.clinical_confidence==null?null:`${overview.clinical_confidence}%`)}
+        </section>
+        <section class="card"><h3>What the patient asked GalviCare for help with</h3>${renderFounderDevelopmentEvidence(true)}</section>
+        <section class="card"><h3>GalviGuide™ evidence-bound interpretation</h3>
+          <p>${esc(health.galvisight_summary||'No governed interpretation available.')}</p>
+        </section>
+        <section class="card"><h3>Business Physician Plan</h3>
+          <button type="button" data-open-operating-bmr>Open Business Medical Record</button>
+        </section>`;
       founderHost.querySelector('[data-open-operating-bmr]').onclick=()=>$('#openGalviVault')?.click();
       const button=founderHost.querySelector('[data-operating-founder-shot]');
       button.hidden = operator.role!=='business_physician' || chart.founder_development_evidence?.status!=='available';
@@ -90,10 +107,9 @@ async function openClinicRecord(kind,id,feedback){
         try {
           const shot=await api(`/api/v1/operator/business-medical-records/${encodeURIComponent(id)}/founder-shot`,{method:'POST',body:'{}'});
           if (!result.isConnected || window.operator!==operator) return;
-          const snapshot=shot.snapshot||{};
-          result.innerHTML=`<h3>FounderShot™</h3>${kv('Founder identity',snapshot.founder_identity)}${kv('Founder story',snapshot.founder_story)}
-            ${kv('Recommended next step',snapshot.recommended_next_step)}${kv('Review status',shot.validation_status)}`;
-        } catch(error) { result.textContent=error.message; }
+          result.innerHTML=renderSnapshot(shot);
+          message.textContent='FounderShot recorded.';
+        } catch(error) { message.textContent=error.message; }
         finally { button.disabled=false; }
       };
     }
