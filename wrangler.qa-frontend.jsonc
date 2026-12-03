@@ -6,7 +6,6 @@
   "workers_dev": true,
   "no_bundle": false,
   "vars": {
-    "DAY3_CUSTOMER_EVIDENCE_PROJECTION": "v2",
-    "HUBSPOT_ENABLED": "true"
+    "DAY3_CUSTOMER_EVIDENCE_PROJECTION": "v2"
   }
 }
