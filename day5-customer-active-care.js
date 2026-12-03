@@ -47,8 +47,8 @@
   }
   function currentPlan(active){return Array.isArray(active?.treatment_plans)?active.treatment_plans[0]||null:null}
   function alreadyAcknowledged(active,planId){return (active?.acknowledgements||[]).some((row)=>text(row?.treatment_plan_id)===text(planId)&&row?.event_type==='customer_acknowledged')}
-  function checkinCount(active,planId){return (active?.checkins||[]).filter((row)=>text(row?.treatment_plan_id)===text(planId)).length}
-  function activeFingerprint(plan,ack,checks){return JSON.stringify([text(plan?.treatment_plan_id),Number(plan?.version_no||1),text(plan?.status),text(plan?.name),text(plan?.objective||plan?.clinical_priority),Boolean(ack),Number(checks||0)]);}
+  function checkinCount(active,planId){return (active?.checkins||[]).filter((row)=>text(row?.treatment_plan_id)===text(planId)&&row.due_context==='scheduled').length}
+  function activeFingerprint(plan,ack,checks){return JSON.stringify([text(plan?.treatment_plan_id),Number(plan?.version_no||1),text(plan?.status),text(plan?.name),text(plan?.objective||plan?.clinical_priority),Boolean(ack),Number(checks||0),plan.follow_up_at,plan.monitoring_plan?.cadence]);}
 
   function chartTargets(){
     return [
@@ -85,11 +85,14 @@
       if(!node){node=document.createElement('section');node.id='galvichart-day5-active-care';node.className='gchart-section';host.appendChild(node)}
       if(lastActiveFingerprint===fingerprint&&node.dataset.day5ActiveFingerprint===fingerprint)return;
       node.dataset.day5ActiveFingerprint=fingerprint;
-      node.innerHTML=`<h3>Active Care</h3><p><strong>${esc(plan.name||'Treatment Plan')}</strong> · ${esc(plan.status||'active')} · v${esc(plan.version_no||1)}</p><p>${esc(plan.objective||plan.clinical_priority||'Follow your Business Physician-approved care plan.')}</p><p class="gchart-muted">Acknowledgement is separate from Treatment Plan authorship. Your Business Physician remains the treatment author.</p><div data-day5-status>${ack?'Treatment Plan acknowledged.':'Please acknowledge that you received this Treatment Plan.'}${checks?` Scheduled check-ins recorded: ${checks}.`:''}</div>${ack?'':`<button type="button" data-day5-ack>Acknowledge Treatment Plan</button>`}<label for="day5-checkin-summary">Scheduled check-in</label><textarea id="day5-checkin-summary" maxlength="1000" placeholder="Share progress, blockers, or new evidence since your Treatment Plan was issued."></textarea><button type="button" data-day5-checkin>Submit scheduled check-in</button>`;
+      const followUp=new Date(plan.follow_up_at||'');
+      const followUpLabel=Number.isNaN(followUp.valueOf())?'':new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZoneName:undefined}).format(followUp);
+      const cadence=text(plan.monitoring_plan?.cadence);
+      node.innerHTML=`<h3>Active Care</h3><p><strong>${esc(plan.name||'Treatment Plan')}</strong> · ${esc(plan.status||'active')} · v${esc(plan.version_no||1)}</p><p>${esc(plan.objective||plan.clinical_priority||'Follow your Business Physician-approved care plan.')}</p>${followUpLabel?`<p><strong>Follow-up</strong> ${esc(followUpLabel)} (your local time)</p>`:''}${cadence?`<p><strong>Check-in cadence</strong> ${esc(cadence)}</p>`:''}<p class="gchart-muted">Acknowledgement is separate from Treatment Plan authorship. Your Business Physician remains the treatment author.</p><div data-day5-status>${ack?'Treatment Plan acknowledged.':'Please acknowledge that you received this Treatment Plan.'}${checks?` Scheduled check-ins recorded: ${checks}.`:''}</div>${ack?'':`<button type="button" data-day5-ack>Acknowledge Treatment Plan</button>`}<label for="day5-checkin-summary">Scheduled check-in</label><textarea id="day5-checkin-summary" maxlength="1000" placeholder="Share progress, blockers, or new evidence since your Treatment Plan was issued."></textarea><button type="button" data-day5-checkin>Submit scheduled check-in</button>`;
       const prescriptions=(active.galvirx||[]).filter(rx=>rx.treatment_plan_id===plan.treatment_plan_id);
       for(const rx of prescriptions){
         const form=document.createElement('form');
-        form.innerHTML=`<h4>GalviRx · ${esc(rx.intervention_code)}</h4><p>${esc(rx.instructions)}</p><p><strong>Expected evidence</strong> ${esc(rx.expected_evidence||'Share the evidence requested by your Business Physician.')}</p><label>Source or report reference <input name="source" maxlength="300" required></label><label>Reporting period <input name="period" maxlength="120" required></label><label>Evidence summary <textarea name="summary" maxlength="2000" required></textarea></label><button>Submit evidence</button><p role="status"></p>`;
+        form.innerHTML=`<h4>GalviRx · ${esc(rx.intervention_code)}</h4><p>${esc(rx.instructions)}</p><p><strong>Expected evidence</strong> ${esc(rx.expected_evidence||'Share the evidence requested by your Business Physician.')}</p>${rx.cadence?`<p><strong>Evidence cadence</strong> ${esc(rx.cadence)}</p>`:''}<label>Source or report reference <input name="source" maxlength="300" required></label><label>Reporting period <input name="period" maxlength="120" required></label><label>Evidence summary <textarea name="summary" maxlength="2000" required></textarea></label><button>Submit evidence</button><p role="status"></p>`;
         let pending;
         form.onsubmit=async event=>{
           event.preventDefault();
@@ -114,9 +117,11 @@
         try{await api(`/api/v1/day5/customer/treatment-plans/${encodeURIComponent(plan.treatment_plan_id)}/acknowledgement`,{key:stableKey('ack',plan.treatment_plan_id)});status.textContent='Treatment Plan acknowledged. Your Business Physician remains the author.';lastActiveFingerprint='';boundedRereadPending=false;await window.GalviChartDay4.open();setTimeout(()=>refresh().catch(()=>{}),0)}
         catch(error){status.textContent=`${error.code||'GV_DAY5_ACK'}: ${error.message}`;button.disabled=false}
       });
+      let checkinAttempt;
       node.querySelector('[data-day5-checkin]')?.addEventListener('click',async(event)=>{
         const button=event.currentTarget,summary=text(byId('day5-checkin-summary')?.value);button.disabled=true;status.textContent='Saving scheduled check-in…';
-        try{await api('/api/v1/day5/customer/checkins',{key:stableKey('checkin',plan.treatment_plan_id),body:{treatment_plan_id:plan.treatment_plan_id,due_context:'scheduled',responses:{summary:summary||'Scheduled Business Health check-in submitted.'},adherence_state:'reported'}});status.textContent='Scheduled check-in saved to the same Business Health Record.';lastActiveFingerprint='';boundedRereadPending=false;await window.GalviChartDay4.open();setTimeout(()=>refresh().catch(()=>{}),0)}
+        if(checkinAttempt?.summary!==summary)checkinAttempt={summary,key:`d5-checkin-${crypto.randomUUID()}`};
+        try{await api('/api/v1/day5/customer/checkins',{key:checkinAttempt.key,body:{treatment_plan_id:plan.treatment_plan_id,due_context:'scheduled',responses:{summary:summary||'Scheduled Business Health check-in submitted.'},adherence_state:'reported'}});checkinAttempt=null;status.textContent='Scheduled check-in saved to the same Business Health Record.';lastActiveFingerprint='';boundedRereadPending=false;await window.GalviChartDay4.open();setTimeout(()=>refresh().catch(()=>{}),0)}
         catch(error){status.textContent=`${error.code||'GV_DAY5_CHECKIN'}: ${error.message}`;button.disabled=false}
       });
     }catch(error){console.warn(SIGNATURE,error?.code||'',error?.message||error)}finally{rendering=false}
