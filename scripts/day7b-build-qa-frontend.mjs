@@ -104,7 +104,9 @@ for(const required of [DAY7D_RELEASE_CONTRACT,QA_WORKER,DAY1_WORKER,QA_CUSTOMER_
 if(html.includes(PROD_WORKER))throw new Error('Production Worker leaked into QA frontend.');for(const {live} of Object.values(STRIPE))if(html.includes(live))throw new Error(`LIVE Stripe link leaked into QA frontend: ${live}`);if(/api\.openai\.com|OPENAI_API_KEY/.test(html))throw new Error('Generated QA browser must not contain OpenAI provider access or secret references.');
 // An earlier product render may leave an inline display value when the route hides it.
 // Keep the hidden class authoritative for these mutually exclusive result panels.
-const exclusiveResultStyles = '<style>#galvisight-handoff.hidden,#galvipath-result.hidden{display:none!important}</style>';
+const exclusiveResultStyles = '<style>#galvishot-result.hidden,#galvisight-handoff.hidden,#galvipath-result.hidden{display:none!important}</style>';
+// Product headings already identify the view, including while entitlement is being checked.
+html = html.replace(/<p class="eyebrow">GALVI(?:SHOT|SIGHT|PATH)™ UNLOCKED<\/p>/g, '');
 html=html.replace('</head>', exclusiveResultStyles + '</head>');
 assertTagFreeCare(html);
 mkdirSync(OUT_DIR,{recursive:true});writeFileSync(OUT,html,'utf8');
