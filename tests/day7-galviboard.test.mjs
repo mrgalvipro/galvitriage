@@ -15,6 +15,7 @@ test('Operating Business founder evidence requires an active grant and unambiguo
     sqlite.exec(read('migrations/day8/0008_customer_360_grants.sql'));
     sqlite.exec(`
       CREATE TABLE gv1_assessment_sessions (session_id,bmr_id,source,client_session_key,started_at);
+      CREATE TABLE gv1_evidence_items (bmr_id,evidence_type,source_product,source_reference,content_json);
       CREATE TABLE day7d_context_evidence (session_id,product,evidence_key,raw_value,updated_at);
       CREATE TABLE clinical_followups (session_id,product,followup_id,question_text,answer,updated_at);
       CREATE TABLE day7d_observations (session_id,observation_id,observation_type,statement,rules_version,updated_at);
@@ -38,6 +39,13 @@ test('Operating Business founder evidence requires an active grant and unambiguo
     assert.equal(evidence.observations[0].observation_type,'divergence');
     sqlite.exec("INSERT INTO gv1_assessment_sessions VALUES ('s2','other-bmr','galvicare','galvicare:legacy','2026-10-02')");
     assert.equal((await get('assigned')).status,'no_authorized_link');
+    sqlite.exec("DELETE FROM gv1_assessment_sessions");
+    sqlite.prepare("INSERT INTO gv1_evidence_items VALUES ('bmr','customer_followup','GalviCare','legacy_session:legacy',?)").run(
+      JSON.stringify({payload:{legacy_session_id:'legacy'},provenance:{
+        source:'galvicare_day7d_clinical_followups',captured_server_side:true,customer_session_bound:true
+      }})
+    );
+    assert.equal((await get('assigned')).clarifications[0].answer,'New evidence');
   } finally {
     sqlite.close();
   }
@@ -48,6 +56,7 @@ test('Operating Business product payments require exact canonical session lineag
   try {
     sqlite.exec(`
       CREATE TABLE gv1_assessment_sessions (bmr_id, source, client_session_key);
+      CREATE TABLE gv1_evidence_items (bmr_id,evidence_type,source_product,source_reference,content_json);
       CREATE TABLE payments (payment_id, session_id, product, paid_at, amount_cents, currency, payment_status, stripe_session_id);
       INSERT INTO gv1_assessment_sessions VALUES ('owner','galvicare','galvicare:s1'), ('owner','galvicare','galvicare:s1'), ('other','galvicare','galvicare:s2');
       INSERT INTO payments VALUES

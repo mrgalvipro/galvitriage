@@ -1,3 +1,5 @@
+import { operatingSessionLineage } from './operating-session-lineage.js';
+
 const CONTEXT_KEYS = [
   'highest_impact_area', 'biggest_challenge', 'one_30_day_problem',
   'growth_blocker', 'feels_broken', 'keeps_up_at_night'
@@ -5,17 +7,18 @@ const CONTEXT_KEYS = [
 
 export async function operatingFounderEvidence(db, bmrId, operatorId, asOf) {
   const source = await db.prepare(`
-    SELECT substr(s.client_session_key,11) AS source_session
-    FROM gv1_assessment_sessions s
-    WHERE s.bmr_id=? AND s.source='galvicare' AND s.client_session_key LIKE 'galvicare:%'
-      AND length(s.client_session_key)>10
-      AND NOT EXISTS (SELECT 1 FROM gv1_assessment_sessions other
-        WHERE other.client_session_key=s.client_session_key AND other.bmr_id<>s.bmr_id)
+    WITH lineage AS (${operatingSessionLineage})
+    SELECT s.legacy_session AS source_session
+    FROM lineage s
+    WHERE s.bmr_id=?
+      AND NOT EXISTS (SELECT 1 FROM lineage other
+        WHERE other.legacy_session=s.legacy_session AND other.bmr_id<>s.bmr_id)
       AND EXISTS (SELECT 1 FROM gv8_customer_360_grants g
         WHERE g.operator_id=? AND g.journey_path='operating' AND g.record_id=s.bmr_id
           AND g.revoked_at IS NULL AND julianday(g.granted_at)<=julianday(?)
           AND (g.expires_at IS NULL OR julianday(g.expires_at)>julianday(?)))
-    ORDER BY julianday(s.started_at) DESC,s.session_id DESC LIMIT 1
+    ORDER BY (SELECT MAX(julianday(updated_at)) FROM day7d_context_evidence
+      WHERE session_id=s.legacy_session) DESC,s.legacy_session LIMIT 1
   `).bind(bmrId,operatorId,asOf,asOf).first();
   if (!source?.source_session) return {status:'no_authorized_link'};
   const read = async (sql, ...params) => (await db.prepare(sql).bind(source.source_session,...params).all()).results || [];

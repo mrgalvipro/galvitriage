@@ -16,7 +16,7 @@ async function putKey(id,key){const d=await db();await new Promise((resolve,reje
 async function getKey(id){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction('keys').objectStore('keys').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function createDeviceKey(){const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);const public_jwk=await crypto.subtle.exportKey('jwk',pair.publicKey);const pkcs8=await crypto.subtle.exportKey('pkcs8',pair.privateKey);const privateKey=await crypto.subtle.importKey('pkcs8',pkcs8,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);return {public_jwk,privateKey}}
 
-function clear(){window.operator=null;$('#recentClinicRecords')?.replaceChildren();chart=null;selected=null;$('#workspace').hidden=true;$('#chart').hidden=true;$('#results').replaceChildren();$('#logout').hidden=true;}
+function clear(){window.operator=null;const founderHost=document.querySelector('#operatingFounderChart');if(founderHost){founderHost.hidden=true;founderHost.replaceChildren();}$('#recentClinicRecords')?.replaceChildren();chart=null;selected=null;$('#workspace').hidden=true;$('#chart').hidden=true;$('#results').replaceChildren();$('#logout').hidden=true;}
 function showAuth(message){clear();$('#status').textContent=message;$('#authForms').hidden=false;}
 async function load(){
   try{const me=await api('/api/v1/operator/me');$('#status').textContent=`Signed in: ${me.display_name} (${me.role})`;$('#authForms').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false;window.operator=me;renderRecentClinicRecords();}
@@ -65,11 +65,37 @@ async function renderRecentClinicRecords(){
 }
 async function openClinicRecord(kind,id,feedback){
   if(!window.operator)return;
+  const founderHost = $('#operatingFounderChart');
+  if (founderHost) { founderHost.hidden=true; founderHost.replaceChildren(); }
+  const operator = window.operator;
   try{
     if(kind==='principal')await window.GalviClinicPreFounder.openCase(id);
     else{
-      $('#openGalviVault')?.click();
       await openChart(id);
+      if (window.operator!==operator || selected!==id || !founderHost || chart?.identity?.bmr?.bmr_id!==id) return;
+      $('#prefounderChart').hidden = true;
+      founderHost.hidden = false;
+      founderHost.innerHTML = `<h2>${esc($('#chartTitle').textContent)} — Founder GalviChart™</h2>
+        <p>Operating Business record · ${esc(id)}</p>${renderFounderDevelopmentEvidence(true)}
+        <button type="button" data-operating-founder-shot>Generate / Refresh FounderShot™</button>
+        <div data-operating-founder-result aria-live="polite"></div>
+        <button type="button" data-open-operating-bmr>Open Business Medical Record</button>`;
+      founderHost.querySelector('[data-open-operating-bmr]').onclick=()=>$('#openGalviVault')?.click();
+      const button=founderHost.querySelector('[data-operating-founder-shot]');
+      button.hidden = operator.role!=='business_physician' || chart.founder_development_evidence?.status!=='available';
+      button.onclick=async()=>{
+        const result=founderHost.querySelector('[data-operating-founder-result]');
+        button.disabled=true;
+        result.textContent='Generating an evidence-bound FounderShot…';
+        try {
+          const shot=await api(`/api/v1/operator/business-medical-records/${encodeURIComponent(id)}/founder-shot`,{method:'POST',body:'{}'});
+          if (!result.isConnected || window.operator!==operator) return;
+          const snapshot=shot.snapshot||{};
+          result.innerHTML=`<h3>FounderShot™</h3>${kv('Founder identity',snapshot.founder_identity)}${kv('Founder story',snapshot.founder_story)}
+            ${kv('Recommended next step',snapshot.recommended_next_step)}${kv('Review status',shot.validation_status)}`;
+        } catch(error) { result.textContent=error.message; }
+        finally { button.disabled=false; }
+      };
     }
   }catch(error){
     const message=document.createElement('p');
@@ -128,14 +154,14 @@ function renderFounderDevelopmentEvidence(open=false){
     <h3>Stated versus assessed</h3>${observations || empty('linked comparison observations')}
     <p>Review any variance with the founder and record the confirmed conclusion through the existing Findings and Care Plan workflow.</p></details>`;
 }
-function renderEvidence(){const items=arr(chart.evidence);return `<div class="clinical-projection"><h2>Evidence & Source Material</h2>${renderFounderDevelopmentEvidence(true)}${items.length?items.map(evidenceCard).join(''):empty('evidence records')}</div>`;}
+function renderEvidence(){const items=arr(chart.evidence);return `<div class="clinical-projection"><h2>Evidence & Source Material</h2>${items.length?items.map(evidenceCard).join(''):empty('evidence records')}</div>`;}
 function renderHistoricalContext(){const f=chart.historical_founder_context;if(!f)return chart.historical_context_error?`<section class="card"><h2>Historical Founder Context / FHR</h2><p>Optional historical context is temporarily unavailable. Correlation ID: ${esc(chart.historical_context_error.correlation_id)}</p></section>`:'';const facts=[...Object.values(f.founder_snapshot||{}),...Object.values(f.genome||{})];return `<section class="card historical-founder-context"><h2>Historical Founder Context / FHR</h2><p><strong>Historical Founder Context — FCD/GalviShot, as of ${esc(f.context_as_of||'source version')}</strong></p><p>This governed history is context only; it is not a current finding, recommendation, treatment, or outcome.</p>${facts.map(x=>`<article class="record">${kv('Historical value',x.value)}${kv('As of',x.as_of)}${kv('Evidence',x.evidence_ref)}${kv('Observation',x.observation_ref)}${kv('Source',x.source_ref)}</article>`).join('')||empty('historical founder observations')}</section>`;}
 function render(i){const p=$('#panel');if(!chart)return;
  if(i===0)p.innerHTML=`<div class=grid><div class=card><h3>BMR</h3><p>${esc(chart.identity.bmr.bmr_id)}</p><p>${esc(chart.identity.bmr.lifecycle_status)} · v${esc(chart.identity.bmr.record_version)}</p></div><div class=card><h3>Venture</h3><p>${esc(chart.identity.venture.venture_name)}</p></div></div>${renderHistoricalContext()}${chart.active_care_error?`<div class=card><strong>Active-care projection:</strong> ${esc(chart.active_care_error.message)}</div>`:''}`;
  else if(i===1)p.innerHTML=renderTimeline();
  else if(i===2)p.innerHTML=renderEvidence();
  else if(i===3)p.innerHTML=renderReasoning()+(window.operator.role==='business_physician'?governanceForm():'');
- else if(i===4)p.innerHTML=renderFounderDevelopmentEvidence()+renderCare()+careForms();
+ else if(i===4)p.innerHTML=renderCare()+careForms();
  else if(i===5)p.innerHTML=noteForm()+activeCareEncounterForms();
  else p.innerHTML=outcomeForms();
  bindActions();

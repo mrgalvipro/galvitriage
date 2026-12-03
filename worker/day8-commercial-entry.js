@@ -5,11 +5,14 @@ import { generateFounderShot, pendingReassessments } from './domain/day7-commerc
 import { recordPreFounderCommercialReassessment } from './domain/day7-commercial-reassessment-service.js';
 import { applyLifecycleReview, latestFounderShot, pendingLifecycleReviews } from './domain/day7-lifecycle-service.js';
 import { buildGalviBoard } from './domain/day7-galviboard-enriched-service.js';
+import { operatingSessionLineage } from './domain/operating-session-lineage.js';
+import { operatingFounderEvidence } from './domain/operating-founder-evidence.js';
 
 export const DAY8_COMMERCIAL_RUNTIME='galvivault_day8_commercial_foundershot_v1';
 const SHOT=/^\/api\/v1\/operator\/principal-contexts\/([^/]+)\/founder-shot$/;
 const CHART=/^\/api\/v1\/operator\/principal-contexts\/([^/]+)\/chart$/;
 const CUSTOMER_360=/^\/api\/v1\/operator\/galviboard\/customer-360\/(pre_founder|operating)\/([A-Za-z0-9_-]{1,128})$/;
+const OPERATING_FOUNDER_SHOT=/^\/api\/v1\/operator\/business-medical-records\/([A-Za-z0-9_-]{1,128})\/founder-shot$/;
 const APPLY=/^\/api\/v1\/operator\/lifecycle-reviews\/([^/]+)\/apply$/;
 const COMMERCIAL_REASSESS=/^\/api\/v1\/operator\/commercial-reassessments\/([^/]+)$/;
 const REASSESS='/api/v1/operator/commercial-reassessment-queue';
@@ -65,12 +68,14 @@ export async function hasCustomer360Grant(db, operatorId, path, recordId, asOf) 
 }
 
 export async function operatingProductPayments(db, recordId) {
-  const {results} = await db.prepare(`SELECT p.product, p.paid_at, p.amount_cents, p.currency
+  const {results} = await db.prepare(`WITH lineage AS (${operatingSessionLineage})
+    SELECT p.product, p.paid_at, p.amount_cents, p.currency
     FROM payments p
     WHERE p.payment_status='paid' AND p.paid_at IS NOT NULL AND p.stripe_session_id IS NOT NULL
-      AND EXISTS (SELECT 1 FROM gv1_assessment_sessions s
-        WHERE s.bmr_id=? AND s.source='galvicare'
-          AND s.client_session_key='galvicare:' || p.session_id)
+      AND EXISTS (SELECT 1 FROM lineage s
+        WHERE s.bmr_id=? AND s.legacy_session=p.session_id
+          AND NOT EXISTS (SELECT 1 FROM lineage other
+            WHERE other.legacy_session=s.legacy_session AND other.bmr_id<>s.bmr_id))
       AND p.product IN ('GalviScore','GalviShot','GalviSight','GalviPath')
     ORDER BY julianday(p.paid_at) DESC,p.payment_id LIMIT 20`).bind(recordId).all();
   return results || [];
@@ -126,6 +131,23 @@ export default {async fetch(request,env,executionContext){
       if(commercialReassess&&request.method==='POST'){const data=await recordPreFounderCommercialReassessment(env,ctx,request,identity,decodeURIComponent(commercialReassess[1]),await jsonBody(request));return wrap(success(ctx,data,200,data.idempotent_replay?'no_change':'ok',{idempotent_replay:!!data.idempotent_replay,scenario:'A',canonical_transition:'none',scenario_c:'separate_governed_lifecycle_review_required',manual_repair:'NO'}));}
       if(path===LIFECYCLE&&request.method==='GET')return wrap(success(ctx,await pendingLifecycleReviews(env),200,'ok',{queue:'founder_lifecycle_review'}));
       if(apply&&request.method==='POST')return wrap(success(ctx,await applyLifecycleReview(env,ctx,identity,decodeURIComponent(apply[1]),await jsonBody(request)),200,'ok',{canonical_transition:'business_physician_confirmed'}));
+    }
+    const founderShotMatch = path.match(OPERATING_FOUNDER_SHOT);
+    if (request.method === 'POST' && founderShotMatch) {
+      const identity = await requireClinicianIdentity(request, env);
+      if (identity.role !== 'business_physician' || request.headers.get('Origin') !== url.origin ||
+          !await hasCustomer360Grant(env.DB,identity.operator_id,'operating',founderShotMatch[1],new Date().toISOString())) {
+        throw new GVError('GV_NOT_FOUND','Record unavailable.',404);
+      }
+      const {results} = await env.DB.prepare(`SELECT context_id FROM gv1_principal_contexts
+        WHERE bmr_id=? AND status='active' AND record_mode='principal_plus_venture' LIMIT 2`).bind(founderShotMatch[1]).all();
+      if (results?.length !== 1) throw new GVError('GV_SCOPE_MISMATCH','A single active Operating Business context is required.',409);
+      const evidence = await operatingFounderEvidence(env.DB,founderShotMatch[1],identity.operator_id,new Date().toISOString());
+      if (evidence.status !== 'available' || !(evidence.context.length || evidence.clarifications.length || evidence.observations.length)) {
+        throw new GVError('GV_SCOPE_MISMATCH','Linked Founder Development evidence is required.',409);
+      }
+      const shot = await generateFounderShot(env,ctx,results[0].context_id,{role:'business_physician',id:identity.operator_id});
+      return wrap(success(ctx,{snapshot:shot.snapshot, validation_status:shot.validation_status,version_no:shot.version_no},201,'created'));
     }
     const recordMatch = path.match(CUSTOMER_360);
     if (request.method === 'GET' && recordMatch) {
