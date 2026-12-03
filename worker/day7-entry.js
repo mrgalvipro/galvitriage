@@ -1,4 +1,5 @@
 import day6Worker from './day6-entry.js';
+import day5CustomerContext from './day5-customer-context-entry.js';
 import { clinicalFile } from './day7d-engine.js';
 import { GVError, context, failure, headers, requireRuntime, hash, idempotencyKey, jsonBody, success } from './day5-common.js';
 import { handleDay7ReleaseRoute } from './routes/day7-release.js';
@@ -219,6 +220,9 @@ export default {async fetch(request,env,executionContext){
     if(ctx.origin&&!ctx.allowedOrigins.includes(ctx.origin)) throw new GVError('GV_CORS_DENIED','The request origin is not allowed.',403);
     const url=new URL(request.url),path=url.pathname.replace(/\/+$/,'')||'/';
     if(request.method==='OPTIONS'&&path.startsWith('/api/v1/day7/')) return new Response(null,{status:204,headers:headers(ctx)});
+    if(request.method==='POST'&&/^\/api\/v1\/day5\/customer\/galvirx\/[a-zA-Z0-9_-]+\/evidence$/.test(path)){
+      return wrap(await day5CustomerContext.fetch(request,env,executionContext));
+    }
     const membershipResponse=await customerMembershipRoute(request,env,ctx,path);
     if(membershipResponse)return wrap(membershipResponse);
     const stored=await storedPreFounderAiReplay(request,env,ctx,path);
