@@ -13,6 +13,7 @@ const SHOT=/^\/api\/v1\/operator\/principal-contexts\/([^/]+)\/founder-shot$/;
 const CHART=/^\/api\/v1\/operator\/principal-contexts\/([^/]+)\/chart$/;
 const CUSTOMER_360=/^\/api\/v1\/operator\/galviboard\/customer-360\/(pre_founder|operating)\/([A-Za-z0-9_-]{1,128})$/;
 const OPERATING_FOUNDER_SHOT=/^\/api\/v1\/operator\/business-medical-records\/([A-Za-z0-9_-]{1,128})\/founder-shot$/;
+const PREFOUNDER_START=/^\/api\/v1\/operator\/principal-contexts\/([A-Za-z0-9_-]{1,128})\/treatment-start$/;
 const APPLY=/^\/api\/v1\/operator\/lifecycle-reviews\/([^/]+)\/apply$/;
 const COMMERCIAL_REASSESS=/^\/api\/v1\/operator\/commercial-reassessments\/([^/]+)$/;
 const REASSESS='/api/v1/operator/commercial-reassessment-queue';
@@ -59,6 +60,35 @@ export function buildCustomerIntelligence(chart, order, operatingRecord = null, 
 
 async function enrichChart(request,env,executionContext,path){const m=path.match(CHART);if(request.method!=='GET'||!m)return null;const downstream=await day8Worker.fetch(request,env,executionContext);if(!downstream.ok)return downstream;const body=await downstream.clone().json().catch(()=>null);if(!body?.success)return downstream;const contextId=decodeURIComponent(m[1]),founder_snapshot=await latestFounderShot(env,contextId),commercial=await commercialForContext(env,contextId);return new Response(JSON.stringify({...body,data:{...body.data,chart:{...body.data.chart,founder_snapshot,commercial}}}),{status:downstream.status,headers:downstream.headers});}
 
+async function preFounderTreatmentStart(db,id) {
+  return first(db,'SELECT occurred_at FROM gv8_prefounder_treatment_starts WHERE context_id=?',id);
+}
+
+export async function recordPreFounderTreatmentStart(db,id,operatorId,occurredAt,asOf) {
+  const occurred = typeof occurredAt === 'string' ? Date.parse(occurredAt) : NaN;
+  if (!Number.isFinite(occurred) || occurred > Date.parse(asOf)) {
+    throw new GVError('GV_REQ_SCHEMA','Enter a valid treatment start time in the past.',422);
+  }
+  const plan = await first(db,`SELECT p.event_id,p.created_at FROM gv1_prefounder_care_events p
+    JOIN gv1_principal_contexts c ON c.context_id=p.context_id
+    WHERE p.context_id=? AND p.event_type='physician_plan' AND p.actor_type='business_physician'
+      AND c.lifecycle_state='pre_founder' AND c.record_mode='principal_only'
+      AND c.venture_id IS NULL AND c.bmr_id IS NULL
+    ORDER BY julianday(p.created_at),p.event_id LIMIT 1`,id);
+  if (!plan || occurred < Date.parse(plan.created_at)) {
+    throw new GVError('GV_SCOPE_MISMATCH','A recorded physician plan must precede the confirmed treatment start.',409);
+  }
+  const normalized = new Date(occurred).toISOString();
+  await db.prepare(`INSERT INTO gv8_prefounder_treatment_starts
+    (context_id,physician_plan_event_id,occurred_at,recorded_by,recorded_at) VALUES (?,?,?,?,?)
+    ON CONFLICT(context_id) DO NOTHING`).bind(id,plan.event_id,normalized,operatorId,asOf).run();
+  const saved = await preFounderTreatmentStart(db,id);
+  if (saved?.occurred_at !== normalized) {
+    throw new GVError('GV_SCOPE_MISMATCH','A first treatment start is already recorded.',409);
+  }
+  return saved;
+}
+
 export async function hasCustomer360Grant(db, operatorId, path, recordId, asOf) {
   return Boolean(await first(db, `SELECT 1 AS allowed FROM gv8_customer_360_grants
     WHERE operator_id=? AND journey_path=? AND record_id=? AND revoked_at IS NULL
@@ -104,7 +134,7 @@ async function customer360(env, identity, path, recordId) {
   const started = operating ? await first(env.DB, `SELECT occurred_at
     FROM gv1_treatment_events WHERE bmr_id=? AND event_type='treatment_started'
       AND actor_type='business_physician' AND julianday(occurred_at) <= julianday(?)
-    ORDER BY julianday(occurred_at),treatment_event_id LIMIT 1`, recordId, asOf) : null;
+    ORDER BY julianday(occurred_at),treatment_event_id LIMIT 1`, recordId, asOf) : await preFounderTreatmentStart(env.DB,recordId);
   let productPayments = [];
   let productPaymentCoverage = operating ? 'available' : 'not_applicable';
   if (operating) {
@@ -131,6 +161,16 @@ export default {async fetch(request,env,executionContext){
       if(commercialReassess&&request.method==='POST'){const data=await recordPreFounderCommercialReassessment(env,ctx,request,identity,decodeURIComponent(commercialReassess[1]),await jsonBody(request));return wrap(success(ctx,data,200,data.idempotent_replay?'no_change':'ok',{idempotent_replay:!!data.idempotent_replay,scenario:'A',canonical_transition:'none',scenario_c:'separate_governed_lifecycle_review_required',manual_repair:'NO'}));}
       if(path===LIFECYCLE&&request.method==='GET')return wrap(success(ctx,await pendingLifecycleReviews(env),200,'ok',{queue:'founder_lifecycle_review'}));
       if(apply&&request.method==='POST')return wrap(success(ctx,await applyLifecycleReview(env,ctx,identity,decodeURIComponent(apply[1]),await jsonBody(request)),200,'ok',{canonical_transition:'business_physician_confirmed'}));
+    }
+    const startMatch = path.match(PREFOUNDER_START);
+    if (request.method === 'POST' && startMatch) {
+      const identity = await requireClinicianIdentity(request,env), asOf=new Date().toISOString();
+      if (identity.role!=='business_physician' || request.headers.get('Origin')!==url.origin ||
+          !await hasCustomer360Grant(env.DB,identity.operator_id,'pre_founder',startMatch[1],asOf)) {
+        throw new GVError('GV_NOT_FOUND','Record unavailable.',404);
+      }
+      const body = await jsonBody(request);
+      return wrap(success(ctx,await recordPreFounderTreatmentStart(env.DB,startMatch[1],identity.operator_id,body.occurred_at,asOf)));
     }
     const founderShotMatch = path.match(OPERATING_FOUNDER_SHOT);
     if (request.method === 'POST' && founderShotMatch) {

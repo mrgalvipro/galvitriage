@@ -4,10 +4,35 @@ import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {commercialConversion} from '../worker/domain/day7-galviboard-enriched-service.js';
-import {buildCustomerIntelligence, hasCustomer360Grant, operatingProductPayments} from '../worker/day8-commercial-entry.js';
+import {buildCustomerIntelligence, hasCustomer360Grant, operatingProductPayments, recordPreFounderTreatmentStart} from '../worker/day8-commercial-entry.js';
 import {assertTagFreeCare} from '../scripts/assert-tag-free-care.mjs';
 import {operatingFounderEvidence} from '../worker/domain/operating-founder-evidence.js';
 const read=p=>fs.readFileSync(p,'utf8');
+
+test('Pre-Founder start requires a prior physician plan and preserves the first attestation', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  try {
+    sqlite.exec(`CREATE TABLE gv1_principal_contexts (context_id TEXT PRIMARY KEY,lifecycle_state,record_mode,venture_id,bmr_id);
+      CREATE TABLE gv1_prefounder_care_events (event_id TEXT PRIMARY KEY,context_id,event_type,actor_type,created_at);
+      INSERT INTO gv1_principal_contexts VALUES ('pf','pre_founder','principal_only',NULL,NULL);
+      INSERT INTO gv1_prefounder_care_events VALUES ('ack','pf','customer_acknowledged','customer','2026-11-01T00:01:00Z');`);
+    sqlite.exec(read('migrations/day8/0009_prefounder_confirmed_treatment_start.sql'));
+    const db = {prepare: sql => ({bind: (...args) => ({
+      first: async () => sqlite.prepare(sql).get(...args),
+      run: async () => sqlite.prepare(sql).run(...args)
+    })})};
+    const start = time => recordPreFounderTreatmentStart(db,'pf','physician',time,'2026-11-02T00:00:00Z');
+    const occurred = '2026-11-01T00:03:00.000Z';
+    await assert.rejects(start(occurred), /prior|precede/);
+    sqlite.exec("INSERT INTO gv1_prefounder_care_events VALUES ('plan','pf','physician_plan','business_physician','2026-11-01T00:02:00Z')");
+    assert.equal((await start(occurred)).occurred_at,occurred);
+    assert.equal((await start(occurred)).occurred_at,occurred);
+    await assert.rejects(start('2026-11-01T00:04:00Z'), /already recorded/);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM gv8_prefounder_treatment_starts').get().n,1);
+  } finally {
+    sqlite.close();
+  }
+});
 
 test('Operating Business founder evidence requires an active grant and unambiguous session lineage', async () => {
   const sqlite = new DatabaseSync(':memory:');
