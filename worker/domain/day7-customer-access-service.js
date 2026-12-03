@@ -97,7 +97,7 @@ async function queueStateForBmr(db,bmrId){
   const oid=await offerId(canonical.founder_id,bmrId,plan.treatment_plan_id);
   const recommended=await first(db,`SELECT audit_id,occurred_at FROM gv1_audit_log WHERE entity_type='membership_offer' AND entity_id=? AND operation='membership_recommended' ORDER BY occurred_at DESC LIMIT 1`,oid);
   if(recommended)return {eligible:true,reason:'membership_recommended',source_entity_id:oid,canonical,plan};
-  return {eligible:false,reason:'no_physician_queue',canonical,plan};
+  return {eligible:true,reason:'active_treatment_plan',source_entity_id:plan.treatment_plan_id,canonical,plan};
 }
 async function legacySessionFor(db,canonical){
   let row=await first(db,`SELECT v.session_id FROM ventures v JOIN founders f ON f.founder_id=v.founder_id WHERE lower(f.email)=? AND lower(trim(v.venture_name))=lower(trim(?)) ORDER BY v.updated_at DESC,v.created_at DESC LIMIT 1`,lower(canonical.email),clean(canonical.venture_name));
