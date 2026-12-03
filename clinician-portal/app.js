@@ -38,7 +38,7 @@ async function openChart(id){
     if(selected!==id||window.operator!==operator)return;
     chart=opened;
   }catch(e){if(e.status===401)return load();throw e}
-  if(selected!==id||window.operator!==operator)return;$('#chart').hidden=false;$('#chartTitle').textContent=`${chart.identity.founder.first_name||''} ${chart.identity.founder.last_name||''} — ${chart.identity.venture.venture_name}`;$('#tabs').innerHTML=tabs.map((t,i)=>`<button data-tab="${i}">${t}</button>`).join('');render(0);rememberClinicRecord('bmr',id);
+  if(selected!==id||window.operator!==operator)return;$('#chart').hidden=false;const activePlan=[...arr(chart.active_care?.treatment_plans),...arr(chart.care?.treatment_plans)].some(plan=>plan.status==='active');$('#chart').dataset.patientAccessBmr=operator.role==='business_physician'&&activePlan?id:'';$('#chartTitle').textContent=`${chart.identity.founder.first_name||''} ${chart.identity.founder.last_name||''} — ${chart.identity.venture.venture_name}`;$('#tabs').innerHTML=tabs.map((t,i)=>`<button data-tab="${i}">${t}</button>`).join('');render(0);rememberClinicRecord('bmr',id);
 }
 async function rememberClinicRecord(kind,id){
   if(window.operator?.role!=='business_physician'||!id)return;
