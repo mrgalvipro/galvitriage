@@ -173,9 +173,12 @@ function installDecisionModules() {
     ['Approved copy or share', 15], ['Return within seven days', 20],
     ['Public service exploration', 20], ['Diagnostic CTA action', 30]
   ];
-  const inputGroup = (id, inputs) => `<form id="${id}" class="ed-assumptions">${inputs.map(
-    ([label, value, max]) => `<label>${label} <input type="number" required min="0" max="${max}" step="any" value="${value}"></label>`
-  ).join('')}<output aria-live="polite"></output></form>`;
+  const inputGroup = (id, inputs) => `<form id="${id}" class="ed-assumptions ed-scenario">${inputs.map(
+    ([label, value, max, min, step, unit]) => `<label class="ed-control" data-unit="${unit}"><span>${label}</span>
+      <input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${value}">
+      <input class="ed-value" type="number" aria-label="${label} exact value" required min="${min}" max="${max}" step="${step}" value="${value}">
+    </label>`
+  ).join('')}<output class="ed-scenario-results" aria-live="polite"></output></form>`;
   host.innerHTML = [
     card('edFramework', 'E2E Customer Conversion Performance Framework', 'Cohort evidence is pending. Stages can be parallel or inapplicable.', list([
       ['Website visitors and engaged readers', 'Deferred'], ['Probable Searchers', 'Deferred'],
@@ -183,7 +186,7 @@ function installDecisionModules() {
       ['Verified payment', 'See D1 commercial card'], ['Confirmed treatment start', 'Evidence pending'], ['Retained care', 'Cohort pending']
     ])),
     card('edIntent', 'Proposed Searcher Intent Score', 'Interactive Customer Intent Model · simulation only', `<form id="edScore" class="ed-assumptions">
-      ${signals.map(([label, weight]) => `<label><input type="checkbox" value="${weight}"> ${label} · +${weight}</label>`).join('')}
+      ${signals.map(([label, weight]) => `<label class="ed-signal"><input type="checkbox" value="${weight}"><span>${label}</span><strong>+${weight}</strong></label>`).join('')}
       <meter min="0" max="120" value="0" aria-label="Simulated score"></meter><output aria-live="polite"></output>
       <p class="small">Browser 0–34 · Searcher 35–74 · Buyer 75+. Scenario inputs are never saved to a customer record.</p></form>`),
     card('edAcquisition', 'Customer Acquisition & Attribution Intelligence', 'Public collection is deferred.', list([
@@ -193,15 +196,15 @@ function installDecisionModules() {
       ['Rage clicks', 'Dead clicks', 'Excessive scroll', 'Quick backs', 'Script errors'].map(label => [label, 'Unavailable'])
     )),
     card('edResource', 'Strategic Resource Allocation Simulator', 'Scenario assumptions only.', inputGroup('edResourceForm', [
-      ['Campaign investment ($)', 1000, 100000000], ['Acquisition cost/customer ($)', 50, 10000000],
-      ['Revenue/customer ($)', 200, 10000000], ['Gross margin (%)', 60, 100]
+      ['Campaign investment', 1000, 10000, 0, 10, '$'], ['Acquisition cost per customer', 50, 500, 1, 1, '$'],
+      ['Revenue per acquired customer', 200, 2000, 0, 1, '$'], ['Gross margin', 60, 100, 0, 1, '%']
     ])),
     card('edDecision', 'CEO Decision Intelligence Queue', 'Decision workflow placeholder.', list([
       ['Observe and diagnose', 'Evidence review'], ['Decide and act', 'Owner and due date'], ['Measure and learn', 'Follow-up results']
     ])),
     card('edCalculator', 'GalviAnalytics Conversion Optimization Calculator', 'Scenario assumptions only. Traffic and initial customer revenue are held constant.', inputGroup('edCalcForm', [
-      ['Monthly visitors', 1000, 100000000], ['Current paid conversion (%)', 2, 100],
-      ['Proposed paid conversion (%)', 4, 100], ['Initial customer revenue ($)', 100, 10000000]
+      ['Monthly website visitors', 1000, 20000, 0, 1, ''], ['Current paid conversion', 2, 20, 0, 0.1, '%'],
+      ['Proposed paid conversion', 4, 20, 0, 0.1, '%'], ['Initial customer revenue', 100, 2000, 0, 1, '$']
     ]))
   ].join('');
 
@@ -217,26 +220,34 @@ function installDecisionModules() {
 
   const dollars = value => money(Math.round(value * 100));
   const resource = ([spend, cac, value, margin]) => {
-    if (cac <= 0) return 'Enter a positive acquisition cost per customer.';
+
     const customers = spend / cac;
     const revenue = customers * value;
     const gross = revenue * margin / 100;
-    return `Estimated customers ${customers.toFixed(1)} · Revenue ${dollars(revenue)} · Gross profit ${dollars(gross)} · Contribution ${dollars(gross - spend)}`;
+    return [['New customers', customers.toFixed(1)], ['Estimated revenue', dollars(revenue)], ['Gross profit', dollars(gross)], ['Contribution after acquisition', dollars(gross - spend)]];
   };
   const calculator = ([visitors, current, target, value]) => {
     const baseline = visitors * current * value / 100;
     const scenario = visitors * target * value / 100;
     const delta = scenario - baseline;
-    return `Current monthly ${dollars(baseline)} · Proposed monthly ${dollars(scenario)} · Monthly change ${dollars(delta)} · Annual change ${dollars(delta * 12)}`;
+    return [['Current monthly revenue', dollars(baseline)], ['Optimized monthly revenue', dollars(scenario)], ['Monthly revenue change', dollars(delta)], ['Annual revenue change', dollars(delta * 12)]];
   };
   for (const [id, calculate] of [['edResourceForm', resource], ['edCalcForm', calculator]]) {
     const form = $('#' + id);
     const update = () => {
-      const values = Array.from(form.querySelectorAll('input'), input => input.valueAsNumber);
-      form.querySelector('output').textContent = form.checkValidity() && values.every(Number.isFinite)
-        ? calculate(values) : 'Enter valid scenario assumptions.';
+      const values = Array.from(form.querySelectorAll('.ed-value'), input => input.valueAsNumber);
+      const output = form.querySelector('output');
+      if (!form.checkValidity() || !values.every(Number.isFinite)) { output.textContent = 'Enter valid scenario assumptions.'; return; }
+      output.innerHTML = calculate(values).map(([label, value]) => `<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');
     };
-    form.addEventListener('input', update);
+    form.addEventListener('input', event => {
+      const row = event.target.closest('.ed-control');
+      if (row && event.target.validity.valid) {
+        const partner = row.querySelector(event.target.type === 'range' ? '.ed-value' : 'input[type=range]');
+        partner.value = event.target.value;
+      }
+      update();
+    });
     form.addEventListener('submit', event => event.preventDefault());
     update();
   }
