@@ -113,7 +113,7 @@ function installCustomer360() {
       const order = record.commercial;
       const fields = [
         ['Acquisition source', 'Unknown'], ['First-touch campaign', 'Unknown'],
-        ['CRM status', 'Evidence pending'], ['Latest milestone', record.timeline.at(-1)?.label || 'Unknown']
+        ['CRM status', ({skipped:'Delivery skipped', delivered:'Delivered', missing_email:'Missing email'})[record.crm_delivery_status] || (record.crm_delivery_status ? 'Delivery failed' : 'Evidence pending')], ['Latest milestone', record.timeline.at(-1)?.label || 'Unknown']
       ];
       const details = order ? [
         ['Recorded order', order.service_code], ['Order status', order.status],

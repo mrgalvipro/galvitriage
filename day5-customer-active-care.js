@@ -81,11 +81,32 @@
       if(plan)boundedRereadPending=false;
       let node=byId('galvichart-day5-active-care');
       if(!plan){if(node)node.remove();lastActiveFingerprint='';return}
-      const ack=alreadyAcknowledged(active,plan.treatment_plan_id),checks=checkinCount(active,plan.treatment_plan_id),fingerprint=activeFingerprint(plan,ack,checks);
+      const ack=alreadyAcknowledged(active,plan.treatment_plan_id),checks=checkinCount(active,plan.treatment_plan_id),fingerprint=activeFingerprint(plan,ack,checks)+JSON.stringify(active.galvirx||[]);
       if(!node){node=document.createElement('section');node.id='galvichart-day5-active-care';node.className='gchart-section';host.appendChild(node)}
       if(lastActiveFingerprint===fingerprint&&node.dataset.day5ActiveFingerprint===fingerprint)return;
       node.dataset.day5ActiveFingerprint=fingerprint;
       node.innerHTML=`<h3>Active Care</h3><p><strong>${esc(plan.name||'Treatment Plan')}</strong> · ${esc(plan.status||'active')} · v${esc(plan.version_no||1)}</p><p>${esc(plan.objective||plan.clinical_priority||'Follow your Business Physician-approved care plan.')}</p><p class="gchart-muted">Acknowledgement is separate from Treatment Plan authorship. Your Business Physician remains the treatment author.</p><div data-day5-status>${ack?'Treatment Plan acknowledged.':'Please acknowledge that you received this Treatment Plan.'}${checks?` Scheduled check-ins recorded: ${checks}.`:''}</div>${ack?'':`<button type="button" data-day5-ack>Acknowledge Treatment Plan</button>`}<label for="day5-checkin-summary">Scheduled check-in</label><textarea id="day5-checkin-summary" maxlength="1000" placeholder="Share progress, blockers, or new evidence since your Treatment Plan was issued."></textarea><button type="button" data-day5-checkin>Submit scheduled check-in</button>`;
+      const prescriptions=(active.galvirx||[]).filter(rx=>rx.treatment_plan_id===plan.treatment_plan_id);
+      for(const rx of prescriptions){
+        const form=document.createElement('form');
+        form.innerHTML=`<h4>GalviRx · ${esc(rx.intervention_code)}</h4><p>${esc(rx.instructions)}</p><p><strong>Expected evidence</strong> ${esc(rx.expected_evidence||'Share the evidence requested by your Business Physician.')}</p><label>Source or report reference <input name="source" maxlength="300" required></label><label>Reporting period <input name="period" maxlength="120" required></label><label>Evidence summary <textarea name="summary" maxlength="2000" required></textarea></label><button>Submit evidence</button><p role="status"></p>`;
+        let pending;
+        form.onsubmit=async event=>{
+          event.preventDefault();
+          const body=Object.fromEntries(new FormData(form)),payload=JSON.stringify(body);
+          if(pending?.payload!==payload)pending={payload,key:`d5-rx-${crypto.randomUUID()}`};
+          const button=form.querySelector('button'),status=form.querySelector('[role=status]');
+          button.disabled=true;
+          try{
+            await api(`/api/v1/day5/customer/galvirx/${encodeURIComponent(rx.rx_id)}/evidence`,{body,key:pending.key});
+            form.reset();
+            pending=null;
+            status.textContent='Evidence submitted for Business Physician review.';
+          }catch(error){status.textContent=error.message}
+          finally{button.disabled=false}
+        };
+        node.appendChild(form);
+      }
       lastActiveFingerprint=fingerprint;
       const status=node.querySelector('[data-day5-status]');
       node.querySelector('[data-day5-ack]')?.addEventListener('click',async(event)=>{

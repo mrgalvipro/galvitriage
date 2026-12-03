@@ -20,7 +20,12 @@ async function clinicianStudioContext(env, ctx, identity, bmrId) {
   const planIds = new Set(plans.map((p) => p.treatment_plan_id));
   const items = (await env.DB.prepare(`SELECT i.treatment_plan_item_id,i.treatment_plan_id,i.action_code,i.title,i.description,i.status,i.sequence_number,i.owner_actor_type,i.owner_actor_id
     FROM gv1_treatment_plan_items i JOIN gv1_treatment_plans p ON p.treatment_plan_id=i.treatment_plan_id WHERE p.bmr_id=? ORDER BY p.created_at DESC,i.sequence_number,i.created_at`).bind(bmrId).all()).results || [];
-  const evidence = (await env.DB.prepare(`SELECT evidence_id,evidence_type,source_product,source_reference,evidence_version,created_at FROM gv1_evidence_items WHERE bmr_id=? ORDER BY created_at DESC LIMIT 50`).bind(bmrId).all()).results || [];
+  const evidenceRows = (await env.DB.prepare(`SELECT evidence_id,evidence_type,source_product,source_reference,evidence_version,created_at,value_text,content_json FROM gv1_evidence_items WHERE bmr_id=? ORDER BY created_at DESC LIMIT 50`).bind(bmrId).all()).results || [];
+  const evidence = evidenceRows.map(({value_text,content_json,...record})=>{
+    const content=parse(content_json,{})||{};
+    const summary=[value_text,content.result_summary,content.answer,content.response,content.summary,content.statement].find(value=>typeof value==='string'&&value.trim());
+    return {...record,summary:summary?.trim().slice(0,600)||null};
+  });
   const engagements = (await env.DB.prepare(`SELECT engagement_id,principal_id,bmr_id,source_treatment_plan_id,source_action_id,support_level,pillar_code,program_code,sprint_code,intervention_code,catalog_version,sprint_version,objective,required_evidence_json,expected_outcomes_json,status,version_no,created_at,updated_at FROM gv1_studio_engagements WHERE bmr_id=? ORDER BY updated_at DESC,created_at DESC LIMIT 25`).bind(bmrId).all()).results || [];
   const reassessments = (await env.DB.prepare(`SELECT reassessment_id,bmr_id,treatment_plan_id,decision,reason,evidence_refs_json,outcome_refs_json,source_versions_json,actor_type,created_at FROM gv1_reassessments WHERE bmr_id=? ORDER BY created_at DESC LIMIT 25`).bind(bmrId).all()).results || [];
   return success(ctx,{bmr:{bmr_id:bmr.bmr_id,venture_id:bmr.venture_id,venture_name:bmr.venture_name,status:bmr.status,record_version:bmr.record_version},principal:{founder_id:bmr.founder_id,first_name:bmr.first_name,last_name:bmr.last_name},treatment_plans:plans,treatment_plan_items:items.filter(x=>planIds.has(x.treatment_plan_id)),evidence,studio_engagements:engagements.map(x=>({...x,required_evidence:parse(x.required_evidence_json,[]),expected_outcomes:parse(x.expected_outcomes_json,[])})),reassessments,read_only:true},200,'ok',{day6:true,clinician_bridge:'v2'});

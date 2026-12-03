@@ -140,6 +140,25 @@ export default{async fetch(request,env,executionContext){
       return success(ctx,data,data.idempotent_replay?200:201,data.idempotent_replay?'no_change':'created',{idempotent_replay:data.idempotent_replay,identity_source:DAY5_CUSTOMER_CONTEXT_RESOLUTION});
     }
 
+    const rxEvidence=path.match(/^\/api\/v1\/day5\/customer\/galvirx\/([a-zA-Z0-9_-]+)\/evidence$/);
+    if(request.method==='POST'&&rxEvidence){
+      const customer=await authorizedCustomerChart(request,env,executionContext);
+      const input=await jsonBody(request);
+      const rx=await first(env.DB,`SELECT r.rx_id,r.treatment_plan_id FROM gv1_galvirx r JOIN gv1_treatment_plans p ON p.treatment_plan_id=r.treatment_plan_id AND p.bmr_id=r.bmr_id WHERE r.rx_id=? AND r.bmr_id=? AND r.customer_visible=1 AND r.status NOT IN ('archived','cancelled') AND p.status='active'`,rxEvidence[1],customer.bmr_id);
+      if(!rx)throw new GVError('GV_NOT_FOUND','Active GalviRx was not found.',404);
+      const source=typeof input.source==='string'?input.source.trim():'';
+      const period=typeof input.period==='string'?input.period.trim():'';
+      const summary=typeof input.summary==='string'?input.summary.trim():'';
+      if(!source||source.length>300||!period||period.length>120||!summary||summary.length>2000){
+        throw new GVError('GV_REQ_SCHEMA','Enter a source reference, reporting period and evidence summary within the field limits.',422);
+      }
+      const data=await submitCheckin(env,ctx,{role:'customer',id:customer.principal_id},idempotencyKey(request),{
+        bmr_id:customer.bmr_id,treatment_plan_id:rx.treatment_plan_id,due_context:'galvirx_evidence',
+        responses:{rx_id:rx.rx_id,source,period,summary},adherence_state:'reported'
+      });
+      return success(ctx,{submission_id:data.checkin.checkin_id,status:'submitted'},data.idempotent_replay?200:201,data.idempotent_replay?'no_change':'created');
+    }
+
     if(request.method==='POST'&&path==='/api/v1/day5/customer/checkins'){
       const customer=await authorizedCustomerChart(request,env,executionContext),input=await jsonBody(request);
       const data=await submitCheckin(env,ctx,{role:'customer',id:customer.principal_id},idempotencyKey(request),{...input,bmr_id:customer.bmr_id});

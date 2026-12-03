@@ -130,11 +130,25 @@ async function customer360(env, identity, path, recordId) {
   const clinic = operating ? null : await first(env.DB, `SELECT created_at AS requested_at
     FROM gv1_prefounder_care_events WHERE context_id=? AND event_type='clinic_booking_requested'
     ORDER BY created_at LIMIT 1`, recordId);
-  // The Pre-Founder pathway has no confirmed-start producer yet.
+
   const started = operating ? await first(env.DB, `SELECT occurred_at
     FROM gv1_treatment_events WHERE bmr_id=? AND event_type='treatment_started'
       AND actor_type='business_physician' AND julianday(occurred_at) <= julianday(?)
     ORDER BY julianday(occurred_at),treatment_event_id LIMIT 1`, recordId, asOf) : await preFounderTreatmentStart(env.DB,recordId);
+  let crmDelivery = null;
+  if (operating) {
+    try {
+      crmDelivery = await first(env.DB,`WITH lineage AS (${operatingSessionLineage})
+        SELECT t.status FROM integration_trace t
+        WHERE t.integration='hubspot' AND t.event_name='contact_upsert'
+          AND EXISTS (SELECT 1 FROM lineage s WHERE s.bmr_id=? AND s.legacy_session=t.session_id
+            AND NOT EXISTS (SELECT 1 FROM lineage other
+              WHERE other.legacy_session=s.legacy_session AND other.bmr_id<>s.bmr_id))
+        ORDER BY (t.status='delivered') DESC,t.created_at DESC LIMIT 1`,recordId);
+    } catch {
+      crmDelivery = null;
+    }
+  }
   let productPayments = [];
   let productPaymentCoverage = operating ? 'available' : 'not_applicable';
   if (operating) {
@@ -146,7 +160,8 @@ async function customer360(env, identity, path, recordId) {
   }
   return {
     ...buildCustomerIntelligence({clinic}, order, operating ? record : null, started?.occurred_at, productPayments),
-    product_payment_coverage: productPaymentCoverage
+    product_payment_coverage: productPaymentCoverage,
+    crm_delivery_status: crmDelivery?.status || null
   };
 }
 export default {async fetch(request,env,executionContext){
