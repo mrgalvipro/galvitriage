@@ -19,14 +19,16 @@ const first=(db,sql,...p)=>db.prepare(sql).bind(...p).first();
 const parse=(v,f={})=>{try{return typeof v==='object'&&v!==null?v:JSON.parse(v||'')}catch{return f}};
 function wrap(response){const h=new Headers(response.headers);h.set('X-Galvi-Day8-Commercial',DAY8_COMMERCIAL_RUNTIME);return new Response(response.body,{status:response.status,statusText:response.statusText,headers:h});}
 async function commercialForContext(env,contextId){const order=await first(env.DB,'SELECT * FROM gv1_commercial_care_orders WHERE context_id=? ORDER BY created_at DESC LIMIT 1',contextId);if(!order)return{order:null,queue:null};const queue=await first(env.DB,'SELECT queue_id,status,reason_code,source_completion_ref,created_at,customer_confirmed_at,reviewed_at,physician_decision_json FROM gv1_care_reassessment_queue WHERE order_id=?',order.order_id);return{order:{...order,required_completion_keys:parse(order.required_completion_keys_json,[]),completed_completion_keys:parse(order.completed_completion_keys_json,[])},queue:queue?{...queue,physician_decision:parse(queue.physician_decision_json,null)}:null};}
-export function buildCustomerIntelligence(chart, order, operatingRecord = null, treatmentStartedAt = null) {
-  const buyer = order?.status === 'checkout_started' || Boolean(order?.paid_at);
+export function buildCustomerIntelligence(chart, order, operatingRecord = null, treatmentStartedAt = null, productPayments = []) {
+  const payment = productPayments[0];
+  const buyer = order?.status === 'checkout_started' || Boolean(order?.paid_at || payment);
   const events = [
     ['Business Health Record opened', operatingRecord?.opened_at],
     ['Clinic review requested', chart.clinic?.requested_at],
     ['Confirmed treatment started', treatmentStartedAt],
     ['Commercial order recorded', order?.created_at],
     ['Verified payment recorded', order?.paid_at],
+    ...productPayments.map(({product, paid_at}) => [product + ' payment verified', paid_at]),
     ['Fulfillment completed', order?.completed_at],
     ['Customer confirmed fulfillment', order?.customer_confirmed_at]
   ];
@@ -34,7 +36,7 @@ export function buildCustomerIntelligence(chart, order, operatingRecord = null, 
     source: 'galvivault_d1',
     intent: {
       status: buyer ? 'Buyer' : 'Unknown',
-      observed_at: buyer ? (order.paid_at ?? order.created_at ?? null) : null,
+      observed_at: buyer ? (payment?.paid_at ?? order?.paid_at ?? order?.created_at ?? null) : null,
       explanation: buyer
         ? 'First-party checkout or verified payment evidence.'
         : 'No eligible first-party intent evidence recorded.'
@@ -42,6 +44,7 @@ export function buildCustomerIntelligence(chart, order, operatingRecord = null, 
     timeline: events.filter(([, timestamp]) => Boolean(timestamp))
       .map(([label, occurred_at]) => ({ label, occurred_at }))
       .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)),
+    product_payments: productPayments,
     commercial: order ? {
       service_code: order.service_code,
       status: order.status,
@@ -59,6 +62,18 @@ export async function hasCustomer360Grant(db, operatorId, path, recordId, asOf) 
       AND julianday(granted_at) <= julianday(?)
       AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
     LIMIT 1`, operatorId, path, recordId, asOf, asOf));
+}
+
+export async function operatingProductPayments(db, recordId) {
+  const {results} = await db.prepare(`SELECT p.product, p.paid_at, p.amount_cents, p.currency
+    FROM payments p
+    WHERE p.payment_status='paid' AND p.paid_at IS NOT NULL AND p.stripe_session_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM gv1_assessment_sessions s
+        WHERE s.bmr_id=? AND s.source='galvicare'
+          AND s.client_session_key='galvicare:' || p.session_id)
+      AND p.product IN ('GalviScore','GalviShot','GalviSight','GalviPath')
+    ORDER BY julianday(p.paid_at) DESC,p.payment_id LIMIT 20`).bind(recordId).all();
+  return results || [];
 }
 
 async function customer360(env, identity, path, recordId) {
@@ -85,7 +100,19 @@ async function customer360(env, identity, path, recordId) {
     FROM gv1_treatment_events WHERE bmr_id=? AND event_type='treatment_started'
       AND actor_type='business_physician' AND julianday(occurred_at) <= julianday(?)
     ORDER BY julianday(occurred_at),treatment_event_id LIMIT 1`, recordId, asOf) : null;
-  return buildCustomerIntelligence({clinic}, order, operating ? record : null, started?.occurred_at);
+  let productPayments = [];
+  let productPaymentCoverage = operating ? 'available' : 'not_applicable';
+  if (operating) {
+    try {
+      productPayments = await operatingProductPayments(env.DB, recordId);
+    } catch {
+      productPaymentCoverage = 'unavailable';
+    }
+  }
+  return {
+    ...buildCustomerIntelligence({clinic}, order, operating ? record : null, started?.occurred_at, productPayments),
+    product_payment_coverage: productPaymentCoverage
+  };
 }
 export default {async fetch(request,env,executionContext){
   const url=new URL(request.url),path=url.pathname.replace(/\/+$/,'')||'/',ctx=context(request,env),shot=path.match(SHOT),apply=path.match(APPLY),commercialReassess=path.match(COMMERCIAL_REASSESS);

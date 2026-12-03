@@ -4,9 +4,36 @@ import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {commercialConversion} from '../worker/domain/day7-galviboard-enriched-service.js';
-import {buildCustomerIntelligence, hasCustomer360Grant} from '../worker/day8-commercial-entry.js';
+import {buildCustomerIntelligence, hasCustomer360Grant, operatingProductPayments} from '../worker/day8-commercial-entry.js';
 import {assertTagFreeCare} from '../scripts/assert-tag-free-care.mjs';
 const read=p=>fs.readFileSync(p,'utf8');
+
+test('Operating Business product payments require exact canonical session lineage and provider evidence', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  try {
+    sqlite.exec(`
+      CREATE TABLE gv1_assessment_sessions (bmr_id, source, client_session_key);
+      CREATE TABLE payments (payment_id, session_id, product, paid_at, amount_cents, currency, payment_status, stripe_session_id);
+      INSERT INTO gv1_assessment_sessions VALUES ('owner','galvicare','galvicare:s1'), ('owner','galvicare','galvicare:s1'), ('other','galvicare','galvicare:s2');
+      INSERT INTO payments VALUES
+        ('p1','s1','GalviShot','2026-09-02',5500,'usd','paid','provider-1'),
+        ('p2','s1','GalviPath','2026-09-03',6600,'usd','paid',NULL),
+        ('p3','s1','GalviSight','2026-09-03',7700,'usd','unpaid','provider-3'),
+        ('p4','s2','GalviScore','2026-09-04',8800,'usd','paid','provider-4');
+    `);
+    const db = {prepare: sql => ({bind: (...args) => ({
+      all: async () => ({results: sqlite.prepare(sql).all(...args).map(row => ({...row}))})
+    })})};
+    const payments = await operatingProductPayments(db,'owner');
+    assert.deepEqual(payments, [{product:'GalviShot',paid_at:'2026-09-02',amount_cents:5500,currency:'usd'}]);
+    const record = buildCustomerIntelligence({}, null, null, null, payments);
+    assert.equal(record.intent.status,'Buyer');
+    assert.equal(record.commercial,null);
+    assert.deepEqual(await operatingProductPayments(db,'unlinked'),[]);
+  } finally {
+    sqlite.close();
+  }
+});
 
 test('Customer 360 requires an active grant for the exact operator, path and record', async () => {
   const sqlite = new DatabaseSync(':memory:');
