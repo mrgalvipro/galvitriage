@@ -54,9 +54,206 @@ function businessDev(p={}){const m=p.metrics||{};return `<section class="card"><
 function clinic(m={}){const cells=[['Recommendations',m.recommendations],['Treatment Plans',m.treatment_plans],['GalviRx',m.galvirx],['GalviAudit',m.galviaudit],['Referrals',m.referrals],['Check Ins',m.check_ins],['Milestones',m.milestones],['Reassessments',m.reassessments],['Treatment Events',m.treatment_events],['Outcomes',m.outcomes]];return `<section class="card"><h2>GalviClinic™ Operating Snapshot</h2><p>Current aggregate care activity. Open GalviClinic for patient-level action.</p><div class="grid">${cells.map(([k,v])=>metric(k,v)).join('')}</div><p class="small">${esc(m.scope_note||'')}</p></section>`}
 function stack(g={}){const rows=[...(g.core||[]),...(g.commercial_and_delivery||[]),...(g.growth_and_experience||[])].map(x=>`<div class="record"><strong>${esc(x.system)}</strong><br><span>${esc(x.job)}</span><br><small>${esc(x.board_state||'')}</small></div>`).join('');const missing=(g.missing_for_scaled_executive_management||[]).map(x=>`<li><strong>${esc(x.capability)}:</strong> ${esc(x.why)} <em>(${esc(x.day7_action)})</em></li>`).join('');return `<section class="card"><h2>GalviStack™ | Executive Signal Architecture</h2><div class="grid">${rows}</div><h3>Not yet integrated into the 1.0 executive projection</h3><ul>${missing||'<li>None identified.</li>'}</ul></section>`}
 function growth(d={}){const e=d.external_executive_metrics||{};return '<section class="card"><h2>GalviAnalytics external growth intelligence</h2>'+["ga4","search_console","hubspot","clarity"].map(k=>{const a=e[k]||{};return '<h3>'+esc(k.replaceAll("_"," "))+'</h3><p>'+esc(a.state||"not_configured")+'</p>'+Object.entries(a.metrics||{}).map(([key,v])=>'<p>'+esc(key.replaceAll("_"," "))+': '+esc(v??"Unavailable")+'</p>').join("")}).join("")+'<p>Aggregate reporting only; identity linkage remains unverified.</p></section>'}
-function commercialMetric(d={}){const m=d.analytics_phase_a?.commercial_conversion||{};const labels={unavailable:'Commercial data unavailable',no_mature_orders:'No matured commercial orders',suppressed:'Small outcome group — counts withheld'};return '<section class="card"><h2>Commercial conversion performance</h2><p>'+esc(m.state==='available'?String(m.percent)+'% · '+m.progressed+' of '+m.eligible+' orders':labels[m.state]||'Unavailable')+'</p><p>Verified payment within 30 days of order creation; orders created 30–60 days before report time. Operational totals may include synthetic records. Public acquisition coverage pending.</p><p>GalviVault D1 · As of '+esc(m.as_of||'Unavailable')+'</p></section>'}
-function render(d={}){const p=d.four_pillars||{};return `${growth(d)}${commercialMetric(d)}${attention(d.executive_attention)}${stewardship(d)}${scenario(d.scenario_a)}${clinic(d.clinic_metrics)}<section class="card"><h2>Four-Pillar GalviStudio Operating Model</h2><p>One executive view; four distinct management questions. GalviBoard is a read-only projection over GalviVault and does not become a second system of record.</p></section><div class="grid galviboard-pillars">${pillar('Founder Development',p.founder_development)}${pillar('Product Development',p.product_development)}${businessDev(p.business_development)}${pillar('Corporate Development',p.corporate_development)}</div>${stack(d.galvistack)}<section class="card"><h2>CBE / Institutional Readiness Boundary</h2><p>${esc(d.cbe_readiness?.current_1_0_use||'')}</p><p><strong>Cohort rule:</strong> ${esc(d.cbe_readiness?.cohort_rule||'')}</p><p><strong>Status:</strong> ${esc(d.cbe_readiness?.status||'')}</p><p class="small"><strong>Reporting rule:</strong> ${esc(d.reporting?.metric_contract||'Every executive metric needs a governed definition and scope.')}</p></section><p class="small">As of ${esc(d.as_of||'—')} · Source of truth: ${esc(d.source_of_truth||'—')} · Manual repair: ${esc(d.manual_repair||'NO')}</p>`}
-async function load(){const host=$('#galviBoard');if(!host||loading)return;loading=true;host.innerHTML='<p>Loading GalviBoard executive signals from canonical GalviVault evidence…</p>';try{const d=await api('/api/v1/operator/galviboard');host.innerHTML=render(d);loadedForSession=true}catch(e){if(e.status===401){host.innerHTML='<p>Sign in through the GalviStudio Navigator as the Business Physician / Executive Director to load GalviBoard.</p>';loadedForSession=false}else host.innerHTML=`<p class="error">${esc(e.message)}</p>`}finally{loading=false}}
-function install(){const host=$('#galviBoard');if(!host)return;$('#refreshGalviBoard')?.addEventListener('click',load);$('#printGalviBoard')?.addEventListener('click',()=>window.print());load();}
+function render(d={}){const p=d.four_pillars||{};return `${growth(d)}${attention(d.executive_attention)}${stewardship(d)}${scenario(d.scenario_a)}${clinic(d.clinic_metrics)}<section class="card"><h2>Four-Pillar GalviStudio Operating Model</h2><p>One executive view; four distinct management questions. GalviBoard is a read-only projection over GalviVault and does not become a second system of record.</p></section><div class="grid galviboard-pillars">${pillar('Founder Development',p.founder_development)}${pillar('Product Development',p.product_development)}${businessDev(p.business_development)}${pillar('Corporate Development',p.corporate_development)}</div>${stack(d.galvistack)}<section class="card"><h2>CBE / Institutional Readiness Boundary</h2><p>${esc(d.cbe_readiness?.current_1_0_use||'')}</p><p><strong>Cohort rule:</strong> ${esc(d.cbe_readiness?.cohort_rule||'')}</p><p><strong>Status:</strong> ${esc(d.cbe_readiness?.status||'')}</p><p class="small"><strong>Reporting rule:</strong> ${esc(d.reporting?.metric_contract||'Every executive metric needs a governed definition and scope.')}</p></section><p class="small">As of ${esc(d.as_of||'—')} · Source of truth: ${esc(d.source_of_truth||'—')} · Manual repair: ${esc(d.manual_repair||'NO')}</p>`}
+function renderCommercialConversion(metric) {
+  const host = $('#galviAnalyticsPhaseA');
+  if (!host) return;
+  const labels = {
+    unavailable: 'Commercial data is unavailable.',
+    no_mature_orders: 'No matured commercial orders in this window.',
+    suppressed: 'Counts and rate are withheld for a small outcome group.'
+  };
+  const summary = metric?.state === 'available'
+    ? `<strong>${esc(pct(metric.percent))}</strong> · ${esc(fmt(metric.progressed))} of ${esc(fmt(metric.eligible))} orders`
+    : esc(labels[metric?.state] || labels.unavailable);
+  host.innerHTML = `<p>${summary}</p>
+    <p>Verified payment within 30 days of order creation. Includes orders created 30–60 days before the report time. A later reversal does not erase the original payment milestone.</p>
+    <p class="small">GalviVault D1 · As of ${esc(metric?.as_of || 'Unavailable')} · Operational totals may include synthetic records. Public acquisition coverage is pending.</p>`;
+}
+async function load(){const host=$('#galviBoard');if(!host||loading)return;loading=true;renderCommercialConversion();renderCommandMetrics();const tools=$('#galviBoardDecisionTools');if(tools)tools.hidden=true;host.innerHTML='<p>Loading GalviBoard executive signals from canonical GalviVault evidence…</p>';try{const d=await api('/api/v1/operator/galviboard');host.innerHTML=render(d);renderCommandMetrics(d);renderCommercialConversion(d.analytics_phase_a?.commercial_conversion);if(tools)tools.hidden=false;loadedForSession=true}catch(e){$('#customer360Clear')?.click();loadedForSession=false;if(e.status===401){host.innerHTML='<p>Sign in through the GalviStudio Navigator as the Business Physician / Executive Director to load GalviBoard.</p>';loadedForSession=false}else host.innerHTML=`<p class="error">${esc(e.message)}</p>`}finally{loading=false}}
+function installCustomer360() {
+  const form = $('#customer360Lookup');
+  const input = $('#customer360Context');
+  const path = $('#customer360Path');
+  const label = $('#customer360ContextLabel');
+  const result = $('#customer360Record');
+  if (!form || !input || !path || !label || !result) return;
+  let selection = 0;
+
+  function clear() {
+    selection += 1;
+    input.value = '';
+    result.replaceChildren();
+  }
+
+  $('#customer360Clear').addEventListener('click', clear);
+  path.addEventListener('change', () => {
+    clear();
+    label.textContent = path.value === 'operating' ? 'Business Medical Record ID' : 'Pre-Founder context ID';
+  });
+  window.addEventListener('pagehide', clear);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const current = ++selection;
+    const contextId = input.value.trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(contextId)) {
+      result.textContent = 'Enter a valid record ID for the selected journey.';
+      return;
+    }
+    result.textContent = 'Loading authorized record…';
+    try {
+      const journey = path.value === 'operating' ? 'operating' : 'pre_founder';
+      const record = await api('/api/v1/operator/galviboard/customer-360/' + journey + '/' + encodeURIComponent(contextId));
+      if (current !== selection) return;
+      if (!record) {
+        result.textContent = 'Customer intelligence is unavailable for this record.';
+        return;
+      }
+      const timeline = record.timeline.map(({label, occurred_at}) =>
+        `<li><strong>${esc(label)}</strong><time>${esc(occurred_at)}</time></li>`).join('');
+      const order = record.commercial;
+      const fields = [
+        ['Acquisition source', 'Unknown'], ['First-touch campaign', 'Unknown'],
+        ['CRM status', ({skipped:'Delivery skipped', delivered:'Delivered', missing_email:'Missing email'})[record.crm_delivery_status] || (record.crm_delivery_status ? 'Delivery failed' : 'Evidence pending')], ['Latest milestone', record.timeline.at(-1)?.label || 'Unknown']
+      ];
+      const details = order ? [
+        ['Recorded order', order.service_code], ['Order status', order.status],
+        ['Verified treatment payment', order.paid_at], ['Fulfillment completed', order.completed_at]
+      ] : [];
+      const fieldGrid = entries => entries.map(([label, value]) =>
+        `<div><dt>${esc(label)}</dt><dd>${esc(value || 'Unavailable')}</dd></div>`).join('');
+      const cash = row => Number.isInteger(row.amount_cents) && /^[a-z]{3}$/i.test(row.currency || '')
+        ? `${(row.amount_cents / 100).toFixed(2)} ${row.currency.toUpperCase()}` : 'Amount unavailable';
+      const payments = (record.product_payments || []).map(row =>
+        `<li><strong>${esc(row.product)}</strong><span>${esc(cash(row))} · ${esc(row.paid_at)}</span></li>`).join('');
+      result.innerHTML = `
+        <article class="ed-panel ed-record">
+          <header><div><h2>${journey === 'operating' ? 'Operating Business' : 'Pre-Founder'}</h2><small>${esc(contextId)}</small></div>
+            <span class="ed-chip">${esc(record.intent.status)}</span></header>
+          <dl class="ed-meta">${fieldGrid(fields)}</dl>
+          <section><h3>Customer Intent Intelligence</h3><p>${esc(record.intent.explanation)}</p>
+            <small>${record.intent.observed_at ? esc(record.intent.observed_at) + ' · GalviVault D1' : 'Observed score unavailable. Public behavior collection is deferred.'}</small>
+            <details><summary>Interactive Customer Intent Model</summary><p>Observed stages are read-only. Use the scenario model below to explore proposed signals.</p></details></section>
+          <section><h3>Customer Journey Timeline</h3>
+            ${timeline ? '<ol class="ed-timeline">' + timeline + '</ol>' : '<p>No eligible milestones recorded.</p>'}</section>
+          <section><h3>Commercial Intelligence</h3>
+            ${order ? '<dl class="ed-meta">' + fieldGrid(details) + '</dl>' : '<p>No linked commercial treatment order.</p>'}
+            ${journey === 'operating' ? (payments ? '<h4>Verified GalviCare product payments</h4><ul class="ed-list">' + payments + '</ul>'
+              : '<p>' + (record.product_payment_coverage === 'unavailable' ? 'Product payment source unavailable.' : 'No verified GalviCare product payment linked to this BMR.') + '</p>') : ''}</section>
+          <section><h3>Recommended Next Action</h3><p>Review the case queue and confirm contact eligibility before follow-up.</p></section>
+        </article>
+      `;
+    } catch {
+      if (current === selection) result.textContent = 'This record could not be opened. Check the context ID and your authorized session.';
+    }
+  });
+}
+function renderCommandMetrics(data) {
+  const target = $('#edCommandMetrics');
+  if (!target) return;
+  const metrics = data?.four_pillars?.business_development?.metrics || {};
+  const tiles = [
+    ['Website visitors', 'Deferred'], ['High-intent Searchers', 'Deferred'],
+    ['Qualified leads', 'Evidence pending'], ['Verified treatment orders', fmt(metrics.paid_orders)],
+    ['Verified treatment revenue', money(metrics.verified_revenue_cents)],
+    ['Visitor-to-paid conversion', 'Deferred']
+  ];
+  target.innerHTML = tiles.map(([label, value]) =>
+    `<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');
+}
+
+function installDecisionModules() {
+  const host = $('#edModules');
+  if (!host) return;
+  const list = rows => '<ul class="ed-list">' + rows.map(([label, value]) =>
+    `<li><strong>${esc(label)}</strong><span>${esc(value)}</span></li>`).join('') + '</ul>';
+  const card = (id, title, caption, body) => `<section id="${id}" class="card ed-panel">
+    <h2>${title}</h2><p class="small">${caption}</p>${body}</section>`;
+  const signals = [
+    ['180 seconds of active diagnostic reading', 20], ['75% scroll depth', 15],
+    ['Approved copy or share', 15], ['Return within seven days', 20],
+    ['Public service exploration', 20], ['Diagnostic CTA action', 30]
+  ];
+  const inputGroup = (id, inputs) => `<form id="${id}" class="ed-assumptions ed-scenario">${inputs.map(
+    ([label, value, max, min, step, unit]) => `<label class="ed-control" data-unit="${unit}"><span>${label}</span>
+      <input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${value}">
+      <input class="ed-value" type="number" aria-label="${label} exact value" required min="${min}" max="${max}" step="${step}" value="${value}">
+    </label>`
+  ).join('')}<output class="ed-scenario-results" aria-live="polite"></output></form>`;
+  host.innerHTML = [
+    card('edFramework', 'E2E Customer Conversion Performance Framework', 'Cohort evidence is pending. Stages can be parallel or inapplicable.', list([
+      ['Website visitors and engaged readers', 'Deferred'], ['Probable Searchers', 'Deferred'],
+      ['GalviTriage started and accepted', 'Cohort pending'], ['Qualified CRM leads', 'Evidence pending'],
+      ['Verified payment', 'See D1 commercial card'], ['Confirmed treatment start', 'Evidence pending'], ['Retained care', 'Cohort pending']
+    ])),
+    card('edIntent', 'Proposed Searcher Intent Score', 'Interactive Customer Intent Model · simulation only', `<form id="edScore" class="ed-assumptions">
+      ${signals.map(([label, weight]) => `<label class="ed-signal"><input type="checkbox" value="${weight}"><span>${label}</span><strong>+${weight}</strong></label>`).join('')}
+      <meter min="0" max="120" value="0" aria-label="Simulated score"></meter><output aria-live="polite"></output>
+      <p class="small">Browser 0–34 · Searcher 35–74 · Buyer 75+. Scenario inputs are never saved to a customer record.</p></form>`),
+    card('edAcquisition', 'Customer Acquisition & Attribution Intelligence', 'Public collection is deferred.', list([
+      ['Acquisition channel and first touch', 'Unavailable'], ['Channel conversion', 'Unavailable'], ['Acquisition cost', 'Finance inputs pending']
+    ])),
+    card('edFriction', 'Customer Conversion & Friction Intelligence', 'Public Clarity measurement is deferred.', list(
+      ['Rage clicks', 'Dead clicks', 'Excessive scroll', 'Quick backs', 'Script errors'].map(label => [label, 'Unavailable'])
+    )),
+    card('edResource', 'Strategic Resource Allocation Simulator', 'Scenario assumptions only.', inputGroup('edResourceForm', [
+      ['Campaign investment', 1000, 10000, 0, 10, '$'], ['Acquisition cost per customer', 50, 500, 1, 1, '$'],
+      ['Revenue per acquired customer', 200, 2000, 0, 1, '$'], ['Gross margin', 60, 100, 0, 1, '%']
+    ])),
+    card('edDecision', 'CEO Decision Intelligence Queue', 'Decision workflow placeholder.', list([
+      ['Observe and diagnose', 'Evidence review'], ['Decide and act', 'Owner and due date'], ['Measure and learn', 'Follow-up results']
+    ])),
+    card('edCalculator', 'GalviAnalytics Conversion Optimization Calculator', 'Scenario assumptions only. Traffic and initial customer revenue are held constant.', inputGroup('edCalcForm', [
+      ['Monthly website visitors', 1000, 20000, 0, 1, ''], ['Current paid conversion', 2, 20, 0, 0.1, '%'],
+      ['Proposed paid conversion', 4, 20, 0, 0.1, '%'], ['Initial customer revenue', 100, 2000, 0, 1, '$']
+    ]))
+  ].join('');
+
+  const intent = $('#edScore');
+  const updateIntent = () => {
+    const score = Array.from(intent.querySelectorAll('input:checked')).reduce((sum, input) => sum + Number(input.value), 0);
+    intent.querySelector('meter').value = score;
+    intent.querySelector('output').textContent = `${score} / 120 · ${score >= 75 ? 'Buyer' : score >= 35 ? 'Searcher' : 'Browser'}`;
+  };
+  intent.addEventListener('input', updateIntent);
+  intent.addEventListener('submit', event => event.preventDefault());
+  updateIntent();
+
+  const dollars = value => money(Math.round(value * 100));
+  const resource = ([spend, cac, value, margin]) => {
+
+    const customers = spend / cac;
+    const revenue = customers * value;
+    const gross = revenue * margin / 100;
+    return [['New customers', customers.toFixed(1)], ['Estimated revenue', dollars(revenue)], ['Gross profit', dollars(gross)], ['Contribution after acquisition', dollars(gross - spend)]];
+  };
+  const calculator = ([visitors, current, target, value]) => {
+    const baseline = visitors * current * value / 100;
+    const scenario = visitors * target * value / 100;
+    const delta = scenario - baseline;
+    return [['Current monthly revenue', dollars(baseline)], ['Optimized monthly revenue', dollars(scenario)], ['Monthly revenue change', dollars(delta)], ['Annual revenue change', dollars(delta * 12)]];
+  };
+  for (const [id, calculate] of [['edResourceForm', resource], ['edCalcForm', calculator]]) {
+    const form = $('#' + id);
+    const update = () => {
+      const values = Array.from(form.querySelectorAll('.ed-value'), input => input.valueAsNumber);
+      const output = form.querySelector('output');
+      if (!form.checkValidity() || !values.every(Number.isFinite)) { output.textContent = 'Enter valid scenario assumptions.'; return; }
+      output.innerHTML = calculate(values).map(([label, value]) => `<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');
+    };
+    form.addEventListener('input', event => {
+      const row = event.target.closest('.ed-control');
+      if (row && event.target.validity.valid) {
+        const partner = row.querySelector(event.target.type === 'range' ? '.ed-value' : 'input[type=range]');
+        partner.value = event.target.value;
+      }
+      update();
+    });
+    form.addEventListener('submit', event => event.preventDefault());
+    update();
+  }
+}
+
+function install(){installCustomer360();installDecisionModules();renderCommandMetrics();const host=$('#galviBoard');if(!host)return;$('#refreshGalviBoard')?.addEventListener('click',load);$('#printGalviBoard')?.addEventListener('click',()=>window.print());load();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

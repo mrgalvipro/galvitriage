@@ -277,10 +277,9 @@ export default {
         .on('header .qa', { element: element => element.setInnerContent('PRODUCTION') })
         .transform(asset);
     }
-    if (request.method === 'GET' && (
-      pathname === '/api/v1/operator/galviboard' ||
-      pathname === '/api/v1/operator/commercial-reassessment-queue'
-    )) {
+    if (request.method === 'GET' && (pathname === '/api/v1/operator/galviboard' ||
+      pathname === '/api/v1/operator/commercial-reassessment-queue' ||
+      /^\/api\/v1\/operator\/galviboard\/customer-360\/(pre_founder|operating)\/[A-Za-z0-9_-]{1,128}$/.test(pathname))) {
       return delegateGalviVault(request, env, ctx, operatorReportingWorker);
     }
     if (pathname.startsWith('/api/v1/operator/') || pathname.startsWith('/api/v1/day7/clinician/')) {

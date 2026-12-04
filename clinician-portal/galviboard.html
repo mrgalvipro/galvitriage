@@ -30,6 +30,41 @@
     </div>
     <p><strong>Operating principle:</strong> manage by exception. Healthy digital flows remain passive; clinical, commercial, lifecycle and Venture Development exceptions become executive attention.</p>
   </section>
+  <div id="galviBoardDecisionTools" hidden>
+  <section class="card ed-panel" aria-labelledby="commandCenter">
+    <h1 id="commandCenter">CEO Decision Intelligence Command Center</h1>
+    <p>GalviAnalytics · GalviVault D1 baseline</p>
+    <div id="edCommandMetrics" class="ed-metrics" aria-live="polite"></div>
+    <nav class="ed-links" aria-label="Decision intelligence modules">
+      <a href="#customer360Heading">Customer Intelligence 360</a>
+      <a href="#edFramework">Conversion framework</a>
+      <a href="#edIntent">Intent model</a>
+      <a href="#edDecision">Decision queue</a>
+      <a href="#edCalculator">Calculator</a>
+    </nav>
+  </section>
+  <section class="card" aria-labelledby="phaseAHeading">
+    <h2 id="phaseAHeading">Commercial conversion performance</h2>
+    <div id="galviAnalyticsPhaseA" aria-live="polite">Loading GalviVault evidence…</div>
+  </section>
+  <section class="card no-print" aria-labelledby="customer360Heading">
+    <h2 id="customer360Heading">Customer Intelligence 360</h2>
+    <p class="small">For Pre-Founder, copy the context ID from the signed-in GalviClinic chart. For Operating Business, use the Business Medical Record ID from GalviVault. Opening a record requires a separate grant.</p>
+    <form id="customer360Lookup" autocomplete="off">
+      <label for="customer360Path">Journey path</label>
+      <select id="customer360Path">
+        <option value="pre_founder">Pre-Founder</option>
+        <option value="operating">Operating Business</option>
+      </select>
+      <label for="customer360Context" id="customer360ContextLabel">Pre-Founder context ID</label>
+      <input id="customer360Context" required maxlength="128">
+      <button type="submit">Open record</button>
+      <button id="customer360Clear" type="button">Clear record</button>
+    </form>
+    <div id="customer360Record" aria-live="polite"></div>
+  </section>
+  <div id="edModules" class="ed-modules"></div>
+  </div>
   <div id="galviBoard" aria-live="polite"><p>Loading GalviBoard… If your secure Business Physician session has expired, return to the GalviStudio Navigator and sign in.</p></div>
 </main>
 <script src="./day7-galviboard.js"></script>

@@ -18,6 +18,38 @@ test('Production integration is additive around the accepted GalviCare entrypoin
   assert.doesNotMatch(productionEntry, /GALVIVAULT_DAY9_CONTINUITY_BRIDGE/);
 });
 
+test('Production dispatch preserves the GalviBoard session and individual record access gate', async () => {
+  const {default: worker} = await import('../worker/production-galvivault-integration.js');
+  const base = 'https://galvicare-0-5-production.mrgalvipro.workers.dev';
+  const lookup = '/api/v1/operator/galviboard/customer-360/operating/probe';
+  let role = 'business_physician';
+  let grantChecks = 0;
+  const env = {ENVIRONMENT:'production',APP_ENV:'production',GALVIVAULT_DAY9_CONTINUITY_BRIDGE:'true',FIXTURE_MODE:'false',
+    DB:{prepare(sql) {
+      return {bind(...args) {return {async first() {
+        if (sql.includes('FROM gv8_operator_sessions')) return {operator_id:'physician',role,status:'active'};
+        if (sql.includes('FROM gv8_customer_360_grants')) {
+          grantChecks++;
+          assert.deepEqual(args.slice(0,3),['physician','operating','probe']);
+          return null;
+        }
+        assert.fail('Unauthorized calls must stop before reading records');
+      }};}};
+    }}
+  };
+  for (const path of ['/api/v1/operator/galviboard','/api/v1/operator/commercial-reassessment-queue',lookup]) {
+    const response = await worker.fetch(new Request(base + path),env,{});
+    assert.equal(response.status,401,path);
+  }
+  const request = () => new Request(base + lookup,{headers:{Cookie:'gv8_session=synthetic'}});
+  role = 'operator';
+  assert.equal((await worker.fetch(request(),env,{})).status,403);
+  assert.equal(grantChecks,0);
+  role = 'business_physician';
+  assert.equal((await worker.fetch(request(),env,{})).status,404);
+  assert.equal(grantChecks,1);
+});
+
 test('Production readiness is D1-local and does not re-enter inherited Worker readiness', () => {
   assert.match(worker, /if \(url\.pathname === '\/ready' && bridgeEnabled\)/);
   assert.match(worker, /integrationReady\(env\)/);

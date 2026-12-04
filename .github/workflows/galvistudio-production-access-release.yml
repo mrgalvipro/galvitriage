@@ -37,6 +37,8 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day1/0901_galvianalytics_clarity_cache.sql
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day8/0008_customer_360_grants.sql
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day8/0009_prefounder_confirmed_treatment_start.sql
           curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/galvicare-0-5-production/settings" | jq -e 'if .success then [.result.bindings[]?.name] as $names | ["GALVIANALYTICS_GOOGLE_ACCESS_TOKEN","GALVIANALYTICS_GA4_PROPERTY_ID","GALVIANALYTICS_SEARCH_CONSOLE_SITE","GALVIANALYTICS_CLARITY_API_TOKEN","HUBSPOT_PRIVATE_APP_TOKEN"] | map(. as $n | {binding:$n,present:($names|index($n)!=null)}) else error("Could not inspect binding presence") end'
       - name: Upload and explicitly promote one version
         run: |
@@ -81,6 +83,8 @@ jobs:
             grep -Fq "GalviAnalytics external growth intelligence" /tmp/boardjs
             echo "Executive asset verified"
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/galviboard")" = 401
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/commercial-reassessment-queue")" = 401
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/galviboard/customer-360/operating/release-probe")" = 401
             echo "Smoke $attempt passed for $new"
           done
           trap - ERR

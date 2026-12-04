@@ -153,7 +153,9 @@ export default {
 
     if (bridgeEnabled && url.pathname.startsWith('/api/v1/day7/clinician/')) return withHeaders(await invitationWorker.fetch(request,env,ctx),runtimeHeaders);
 
-    if (bridgeEnabled && request.method === 'GET' && url.pathname === '/api/v1/operator/galviboard') return withHeaders(await productionWorker.fetch(request,env,ctx),runtimeHeaders);
+    if (bridgeEnabled && request.method === 'GET' && (url.pathname === '/api/v1/operator/galviboard' ||
+      url.pathname === '/api/v1/operator/commercial-reassessment-queue' ||
+      /^\/api\/v1\/operator\/galviboard\/customer-360\/(pre_founder|operating)\/[A-Za-z0-9_-]{1,128}$/.test(url.pathname))) return withHeaders(await productionWorker.fetch(request,env,ctx),runtimeHeaders);
 
     if (url.pathname === '/ready' && bridgeEnabled) {
       let ready = false;
