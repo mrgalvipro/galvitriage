@@ -1,3 +1,4 @@
+import { sendPatientAccessEmail, gmailConfigured } from './gmail-patient-notification.js';
 import { GVError, clean, hash, newId, now, requireId } from '../day5-common.js';
 
 const INVITE_SCOPE='day7:customer-access:invite';
@@ -173,6 +174,7 @@ async function revokeUnreturnedSession(env,accessToken){
   }catch{return false;}
 }
 function customerUrl(env,token){
+  if(env.ENVIRONMENT==='production')return 'https://galvicare-0-5-production.mrgalvipro.workers.dev/access#galviaccess='+encodeURIComponent(token);
   const base=clean(env.GALVICARE_CUSTOMER_URL)||'https://galvicare-0-5-qa.mrgalvipro.workers.dev/#galvitriage';
   const split=base.split('#')[0],fragment=(base.includes('#')?base.split('#').slice(1).join('#'):'galvitriage').replace(/^#/,'');
   return `${split}#${fragment||'galvitriage'}&galviaccess=${encodeURIComponent(token)}`;
@@ -202,8 +204,8 @@ export async function issueCustomerAccessInvite(env,ctx,identity,bmrId,key){
     env.DB.prepare(`INSERT INTO gv1_idempotency_keys(idempotency_id,scope,idempotency_key,request_fingerprint,response_status,response_entity_type,response_entity_id,created_at) VALUES(?,?,?,?,201,'customer_access_invite',?,?)`).bind(newId('idem'),INVITE_SCOPE,key,fp,inviteHash,ts),
     audit(env.DB,ctx,'business_physician','customer_access_invite',inviteHash,'issue',{principal_id:queue.canonical.founder_id,bmr_id:queue.canonical.bmr_id,source_entity_id:queue.source_entity_id,queue_reason:queue.reason,manual_repair:'NO'},'galvichart_update_available')
   ]);
-  const hubspot=await hubSpotNotification(env,loginEmail,activationUrl);
-  return {activation_url:activationUrl,expires_at:expires,login_email:loginEmail,email:loginEmail.replace(/^(.).+(@.*)$/,'$1***$2'),bmr_id:queue.canonical.bmr_id,queue_reason:queue.reason,hubspot,manual_repair:'NO'};
+  const notification=env.ENVIRONMENT==='production'&&env.GMAIL_PRODUCTION_CREDENTIAL_ASSURANCE!=='confirmed'?{provider:'gmail',attempted:false,status:'credential_assurance_pending'}:await sendPatientAccessEmail(env,loginEmail,activationUrl);
+  return {activation_url:activationUrl,expires_at:expires,login_email:loginEmail,email:loginEmail.replace(/^(.).+(@.*)$/,'$1***$2'),bmr_id:queue.canonical.bmr_id,queue_reason:queue.reason,notification,manual_repair:'NO'};
 }
 
 export async function activateCustomerAccess(env,ctx,input){

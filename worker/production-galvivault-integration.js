@@ -1,6 +1,7 @@
 import productionWorker from './production-entry.js';
 import canonicalWorker from './day2.js';
 import clinicianWorker from './day8-entry.js';
+import invitationWorker from './day8-day7-entry.js';
 import customerWorker from './day7-customer-entry.js';
 import customerAccessPage from './production-customer-access-page.js';
 import { hash } from './day5-common.js';
@@ -147,6 +148,8 @@ export default {
       const scopedEnv={...env,ALLOWED_ORIGIN:url.origin,ALLOWED_ORIGINS:url.origin};
       return withHeaders(await customerWorker.fetch(request,scopedEnv,ctx),runtimeHeaders);
     }
+
+    if (bridgeEnabled && url.pathname.startsWith('/api/v1/day7/clinician/')) return withHeaders(await invitationWorker.fetch(request,env,ctx),runtimeHeaders);
 
     if (url.pathname === '/ready' && bridgeEnabled) {
       let ready = false;

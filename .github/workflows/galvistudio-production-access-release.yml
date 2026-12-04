@@ -34,6 +34,7 @@ jobs:
           name=galvicare-0-5-production
           base=https://galvicare-0-5-production.mrgalvipro.workers.dev
           npx --yes wrangler@4.120.0 deployments status --name "$name" --json >/tmp/before.json
+          jq -c '[..|objects|select(.version_id?)|{version_id,percentage}]' /tmp/before.json
           old=$(jq -er '[..|objects|select(.version_id? and .percentage==100)|.version_id]|unique|if length==1 then .[0] else error("No unique rollback version") end' /tmp/before.json)
           rollback(){ npx --yes wrangler@4.120.0 versions deploy "$old@100%" --name "$name" -y; }
           trap rollback ERR
@@ -44,3 +45,6 @@ jobs:
           code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/chart")
           test "$code" = 401
           trap - ERR
+          sleep 15
+          curl -fsS "$base/access?release=$GITHUB_SHA" | grep -Fq "Secure GalviChart access"
+          npx --yes wrangler@4.120.0 deployments status --name "$name" --json | jq -c '[..|objects|select(.version_id?)|{version_id,percentage}]'
