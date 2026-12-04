@@ -1,0 +1,68 @@
+// Read-only external aggregates. Never return provider payloads, contacts, identifiers or tokens.
+const clean=v=>String(v??'').trim();
+const metric=v=>Number.isFinite(Number(v))&&v!==null&&v!==''?Number(v):null;
+async function request(url,token,body){
+  const r=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(5000)});
+  if(!r.ok)throw new Error('provider_error');
+  return r.json();
+}
+async function source(config,fn){
+  if(!config)return {state:'not_configured',metrics:null};
+  try{return {state:'available',metrics:await fn()};}catch{return {state:'unavailable',metrics:null};}
+}
+// Provider quota is 10 requests/day/project. A D1 lease limits each environment
+// to one refresh per six hours; no token or provider payload is persisted.
+export function clarityAggregate(payload){
+  if(!Array.isArray(payload))throw Error('invalid_clarity_response');
+  const out={};
+  const names={'traffic':'traffic','deadclickcount':'dead_clicks','rageclickcount':'rage_clicks','excessivescroll':'excessive_scroll','quickbackclick':'quickbacks','scripterrorcount':'script_errors','errorclickcount':'error_clicks','scrolldepth':'scroll_depth','engagementtime':'engagement_time'};
+  for(const entry of payload){
+    const key=names[clean(entry?.metricName).toLowerCase().replace(/[^a-z]/g,'')];
+    if(!key||!Array.isArray(entry.information)||entry.information.length!==1)continue;
+    const row=entry.information[0],values={};
+    for(const field of ['totalSessionCount','totalBotSessionCount','distantUserCount','PagesPerSessionPercentage','sessionsCount','sessionsWithMetricPercentage','totalCount','averageCount','averageScrollDepth','averageEngagementTime']){
+      const n=metric(row?.[field]);if(n!==null&&n>=0)values[field]=n;
+    }
+    if(Object.keys(values).length)out[key]=values;
+  }
+  if(!Object.keys(out).length)throw Error('unrecognized_clarity_metrics');
+  return out;
+}
+async function claritySnapshot(env,now){
+  const token=clean(env.GALVIANALYTICS_CLARITY_API_TOKEN);
+  if(!token)return {state:'not_configured',metrics:null};
+  try{
+    const db=env.DB,ts=now.toISOString(),next=new Date(now.getTime()+21600000).toISOString();
+    await db.prepare("INSERT OR IGNORE INTO gv_analytics_clarity_cache(id,next_refresh_at) VALUES('aggregate','1970-01-01T00:00:00.000Z')").run();
+    const claim=await db.prepare("UPDATE gv_analytics_clarity_cache SET next_refresh_at=? WHERE id='aggregate' AND next_refresh_at<=?").bind(next,ts).run();
+    if(claim.meta.changes===1){
+      try{
+        const data=await request('https://www.clarity.ms/export-data/api/v1/project-live-insights?numOfDays=1',token);
+        const metrics=clarityAggregate(data);
+        await db.prepare("UPDATE gv_analytics_clarity_cache SET metrics_json=?,as_of=?,status='available' WHERE id='aggregate'").bind(JSON.stringify(metrics),ts).run();
+      }catch{await db.prepare("UPDATE gv_analytics_clarity_cache SET status='unavailable' WHERE id='aggregate'").run();}
+    }
+    const row=await db.prepare("SELECT metrics_json,as_of,status FROM gv_analytics_clarity_cache WHERE id='aggregate'").first();
+    return {state:row?.status==='available'?'available':row?.metrics_json?'stale':'unavailable',metrics:row?.metrics_json?JSON.parse(row.metrics_json):null,as_of:row?.as_of||null,window:'previous_24_hours'};
+  }catch{return {state:'cache_not_ready',metrics:null};}
+}
+export async function externalExecutiveMetrics(env,now=new Date()){
+  const as_of=now.toISOString(),date=d=>new Date(now.getTime()-d*86400000).toISOString().slice(0,10);
+  const gaToken=clean(env.GALVIANALYTICS_GOOGLE_ACCESS_TOKEN),property=clean(env.GALVIANALYTICS_GA4_PROPERTY_ID),site=clean(env.GALVIANALYTICS_SEARCH_CONSOLE_SITE),hub=clean(env.HUBSPOT_PRIVATE_APP_TOKEN);
+  const [ga4,search_console,hubspot,clarity]=await Promise.all([
+    source(gaToken&&/^\d+$/.test(property),async()=>{
+      const p=await request('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',gaToken,{dateRanges:[{startDate:date(7),endDate:date(1)}],metrics:[{name:'sessions'},{name:'totalUsers'},{name:'engagedSessions'}]});
+      const v=p.rows?.[0]?.metricValues||[];return {sessions:metric(v[0]?.value),total_users:metric(v[1]?.value),engaged_sessions:metric(v[2]?.value)};
+    }),
+    source(gaToken&&site,async()=>{
+      const p=await request('https://searchconsole.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(site)+'/searchAnalytics/query',gaToken,{startDate:date(10),endDate:date(4),rowLimit:1});
+      const r=p.rows?.[0];return {clicks:metric(r?.clicks),impressions:metric(r?.impressions),ctr:metric(r?.ctr),position:metric(r?.position)};
+    }),
+    source(hub,async()=>{
+      const p=await request('https://api.hubapi.com/crm/v3/objects/contacts/search',hub,{limit:1,properties:[],filterGroups:[{filters:[{propertyName:'createdate',operator:'GTE',value:String(now.getTime()-7*86400000)}]}]});
+      return {new_contacts_7d:metric(p.total)};
+    }),
+    claritySnapshot(env,now)
+  ]);
+  return {as_of,environment:env.ENVIRONMENT,ga4,search_console,hubspot,clarity,identity_linkage:{state:'not_integrated'},coverage:'aggregate_only_no_personal_data'};
+}
