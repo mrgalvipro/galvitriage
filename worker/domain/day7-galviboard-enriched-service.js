@@ -1,3 +1,4 @@
+import { externalExecutiveMetrics } from './galvianalytics-external.js';
 import { buildGalviBoard as buildBaseGalviBoard } from './day7-galviboard-service.js';
 
 const first=(db,sql,...p)=>db.prepare(sql).bind(...p).first();
@@ -15,6 +16,35 @@ async function rows(db,sql,...params){
   catch(error){return {items:[],available:false,reason:/no such table|no such column/i.test(String(error?.message||error))?'schema_unavailable':'query_unavailable'};}
 }
 const add=(...metrics)=>metrics.every(x=>x.available)?metrics.reduce((s,x)=>s+n(x.value),0):null;
+
+export async function commercialConversion(db, asOf) {
+  const result = await rows(db, `WITH bounds AS (
+    SELECT julianday(?) AS cutoff
+  )
+  SELECT COUNT(*) AS eligible, COALESCE(SUM(
+    CASE WHEN julianday(o.paid_at) BETWEEN julianday(o.created_at)
+      AND julianday(o.created_at) + 30 THEN 1 ELSE 0 END
+  ), 0) AS progressed
+  FROM gv1_commercial_care_orders o CROSS JOIN bounds
+  WHERE julianday(o.created_at) >= bounds.cutoff - 60
+    AND julianday(o.created_at) <= bounds.cutoff - 30`, asOf);
+  const metric = {
+    metric_id: 'commercial_order_to_payment_30d_v1',
+    source: 'galvivault_d1',
+    as_of: asOf,
+    eligible: null,
+    progressed: null,
+    percent: null
+  };
+  if (!result.available) return {...metric, state: 'unavailable'};
+  const {eligible, progressed} = result.items[0];
+  if (eligible === 0) return {...metric, state: 'no_mature_orders'};
+  // Protect low counts on both sides of this fixed aggregate.
+  if (progressed < 10 || eligible - progressed < 10) {
+    return {...metric, state: 'suppressed'};
+  }
+  return {...metric, state: 'available', eligible, progressed, percent: pct(progressed, eligible)};
+}
 
 const TREATMENTS=[
   {code:'founder_readiness_sprint',label:'Founder Readiness Sprint™',kind:'individual_treatment'},
@@ -106,12 +136,13 @@ async function clinicMetrics(db){
 
 export async function buildGalviBoard(env,ctx,identity){
   const base=await buildBaseGalviBoard(env,ctx,identity),db=env.DB;
-  const [uniquePreFounders,activePreFounderContexts,businessHealthMemberships,clinic,treatments]=await Promise.all([
+  const [uniquePreFounders,activePreFounderContexts,businessHealthMemberships,clinic,treatments,conversion]=await Promise.all([
     count(db,`SELECT COUNT(DISTINCT founder_id) n FROM gv1_principal_contexts WHERE lifecycle_state='pre_founder' AND record_mode='principal_only' AND venture_id IS NULL AND bmr_id IS NULL AND status='active'`),
     count(db,`SELECT COUNT(*) n FROM gv1_principal_contexts WHERE lifecycle_state='pre_founder' AND record_mode='principal_only' AND venture_id IS NULL AND bmr_id IS NULL AND status='active'`),
     count(db,`SELECT COUNT(*) n FROM gv1_memberships WHERE status='active'`),
     clinicMetrics(db),
-    treatmentPerformance(db)
+    treatmentPerformance(db),
+    commercialConversion(db,base.as_of)
   ]);
   const contextRows=activePreFounderContexts.available?activePreFounderContexts.value:null;
   const uniquePeople=uniquePreFounders.available?uniquePreFounders.value:null;
@@ -132,6 +163,8 @@ export async function buildGalviBoard(env,ctx,identity){
     source_of_truth:'galvivault_d1',environment:ctx.environment,as_of:new Date().toISOString()
   };
   base.clinic_metrics=clinic;
+  base.analytics_phase_a={commercial_conversion:conversion};
+  base.external_executive_metrics=await externalExecutiveMetrics(env);
   if(base.four_pillars?.founder_development?.metrics){
     base.four_pillars.founder_development.metrics.active_prefounder_contexts=contextRows;
     base.four_pillars.founder_development.metrics.unique_prefounder_principals=uniquePeople;
