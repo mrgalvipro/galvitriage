@@ -2,7 +2,7 @@ name: GalviStudio production direct access release
 on:
   push:
     branches: [main]
-    paths: [.github/workflows/galvistudio-production-access-release.yml]
+    paths: [.github/workflows/galvistudio-production-access-release.yml, wrangler.production.jsonc, wrangler.production-galvivault.jsonc, worker/production-email-canary.js, tests/day1-foundation.test.mjs]
 permissions:
   contents: read
 concurrency:
