@@ -2,7 +2,7 @@ name: GalviStudio production direct access release
 on:
   push:
     branches: [main]
-    paths: [.github/workflows/galvistudio-production-access-release.yml, wrangler.production.jsonc, wrangler.production-galvivault.jsonc, worker/production-email-canary.js, tests/day1-foundation.test.mjs, worker/production-galvivault-integration.js, worker/production-entry.js, index.html, scripts/day7b-build-production-frontend.mjs, scripts/assert-tag-free-care.mjs]
+    paths: [.github/workflows/galvistudio-production-access-release.yml, wrangler.production.jsonc, wrangler.production-galvivault.jsonc, worker/production-email-canary.js, tests/day1-foundation.test.mjs, worker/production-galvivault-integration.js, worker/production-entry.js, index.html, scripts/day7b-build-production-frontend.mjs, scripts/assert-tag-free-care.mjs, clinician-portal/day7-galviboard.js, worker/domain/day7-galviboard-service.js, tests/day7-galviboard-executive-queue.test.mjs]
 permissions:
   contents: read
 concurrency:
@@ -31,7 +31,7 @@ jobs:
           cmp wrangler.production.jsonc wrangler.production-galvivault.jsonc
           node --test tests/production-galvivault-integration.test.mjs
           npm run day7b:gate
-          node --test tests/galvianalytics-clarity.test.mjs
+          node --test tests/galvianalytics-clarity.test.mjs tests/day7-galviboard-executive-queue.test.mjs
           node --check clinician-portal/day7-galviboard.js
           npm run day7b:build-production-frontend
           node --input-type=module -e "import { readFileSync } from 'node:fs'; import { assertTagFreeCare } from './scripts/assert-tag-free-care.mjs'; assertTagFreeCare(readFileSync('index.html', 'utf8'));"
@@ -83,6 +83,7 @@ jobs:
             echo "Board environment verified"
             curl -fsS "$base/operator/day7-galviboard.js" -o /tmp/boardjs
             grep -Fq "GalviAnalytics external growth intelligence" /tmp/boardjs
+            grep -Fq "edDecisionSignals" /tmp/boardjs
             echo "Executive asset verified"
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/galviboard")" = 401
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/commercial-reassessment-queue")" = 401

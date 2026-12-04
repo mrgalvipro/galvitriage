@@ -27,7 +27,6 @@ const conversion=(numerator,denominator)=>{
   const n=value(numerator),d=value(denominator);
   return n===null||d===null?null:pct(n,d);
 };
-const stateFor=(critical,warning)=>critical>0?'critical':warning>0?'attention':'healthy';
 
 export async function buildGalviBoard(env,ctx,identity){
   const db=env.DB;
@@ -82,9 +81,22 @@ export async function buildGalviBoard(env,ctx,identity){
     grouped(db,'studio_engagements_by_pillar',`SELECT pillar_code,COUNT(*) total,SUM(CASE WHEN status IN ('accepted','active','waiting_evidence') THEN 1 ELSE 0 END) active,SUM(CASE WHEN status IN ('completed','closed') THEN 1 ELSE 0 END) completed FROM gv1_studio_engagements GROUP BY pillar_code ORDER BY pillar_code`)
   ]);
 
-  const critical=num(value(lifecycleIntegrityViolations));
-  const warnings=num(value(paidNotEnrolled))+num(value(enrollmentExceptions))+num(value(completedNotConfirmed))+num(value(pendingReassessments));
-  const projectionHealth=[lifecycleIntegrityViolations,paidNotEnrolled,enrollmentExceptions,completedNotConfirmed,pendingReassessments].every(m=>m.available)?'available':'degraded';
+  const decisionSignals = [
+    ['lifecycle_integrity_violations', 'critical', lifecycleIntegrityViolations],
+    ['paid_not_enrolled', 'attention', paidNotEnrolled],
+    ['enrollment_exceptions', 'attention', enrollmentExceptions],
+    ['completed_not_customer_confirmed', 'attention', completedNotConfirmed],
+    ['reassessments_pending', 'attention', pendingReassessments],
+    ['lifecycle_reviews_pending', 'attention', pendingLifecycleReviews],
+    ['clinic_reviews_pending', 'attention', clinicQueue]
+  ];
+  const unavailableSignals = decisionSignals.filter(([, , signal]) => !signal.available)
+    .map(([key, , signal]) => ({ key, reason: signal.reason }));
+  const decisionQueue = decisionSignals.filter(([, , signal]) => signal.available && signal.value > 0)
+    .map(([key, severity, signal]) => ({ key, severity, count: signal.value }));
+  const projectionHealth = unavailableSignals.length ? 'degraded' : 'available';
+  const overallState = decisionQueue.some(item => item.severity === 'critical') ? 'critical'
+    : decisionQueue.length ? 'attention' : unavailableSignals.length ? 'unknown' : 'healthy';
 
   const scenarioA=[
     ['Triage / principal-only Pre-Founder',activePreFounders],
@@ -117,8 +129,10 @@ export async function buildGalviBoard(env,ctx,identity){
     as_of:new Date().toISOString(),
     executive:{operator_id:identity.operator_id,role:identity.role,management_mode:'exception_first_passive_management'},
     executive_attention:{
-      overall_state:stateFor(critical,warnings),
+      overall_state:overallState,
       projection_health:projectionHealth,
+      unavailable_signals:unavailableSignals,
+      decision_queue:decisionQueue,
       lifecycle_integrity_violations:value(lifecycleIntegrityViolations),
       paid_not_enrolled:value(paidNotEnrolled),
       enrollment_exceptions:value(enrollmentExceptions),
