@@ -28,6 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           jq -e '.name=="galvicare-0-5-production" and .vars.ENVIRONMENT=="production" and .vars.FIXTURE_MODE=="false" and .keep_vars==true and .d1_databases[0].database_name=="galvivault-0-5-production"' wrangler.production-galvivault.jsonc
+          cmp wrangler.production.jsonc wrangler.production-galvivault.jsonc
           node --test tests/production-galvivault-integration.test.mjs
           npm run day7b:gate
       - name: Upload and explicitly promote one version
@@ -51,8 +52,8 @@ jobs:
             fi
           }
           trap rollback ERR
-          for attempt in 1 2 3; do
-            sleep 10
+          for attempt in 1 2 3 4 5; do
+            sleep 15
             test "$(status)" = "$new"
             curl -fsS "$base/health" -o /tmp/health
             curl -fsS "$base/ready" -o /tmp/ready
