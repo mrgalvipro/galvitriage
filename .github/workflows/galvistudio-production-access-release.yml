@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify production OAuth readiness route syntax
-        run: node --check worker/day8-day7-entry.js && node --check worker/domain/day7-customer-access-service.js
+        run: node --check worker/production-email-canary.js && node --check worker/day8-day7-entry.js && node --check worker/domain/day7-customer-access-service.js
       - name: Verify exact production config and regression
         run: |
           set -euo pipefail
@@ -62,6 +62,9 @@ jobs:
             test "$code" = 401
             oauth_code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/day7/clinician/gmail-oauth-readiness")
             test "$oauth_code" = 401
+            curl -fsS "$base/access/canary" -o /tmp/canary
+            grep -Fq "CONTROLLED PRODUCTION TEST ONLY" /tmp/canary
+            test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/canary/issue")" = 401
             echo "Smoke $attempt passed for $new"
           done
           trap - ERR
