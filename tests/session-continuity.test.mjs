@@ -1,3 +1,4 @@
+import { assertTagFreeCare } from '../scripts/assert-tag-free-care.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -78,7 +79,7 @@ test('analytics does not create a replacement session after submission', () => {
   const ctx = createSessionContext({ galvitriage_session_submitted: 'true' });
   assert.equal(ctx.getAnalyticsSessionId(), '');
   assert.equal(ctx.localStorage.getItem('galvicare_session_id'), null);
-  assert.match(html, /function trackGalviEvent[\s\S]*session_id:getAnalyticsSessionId\(\)/);
+  assertTagFreeCare(html);
   assert.match(html, /function fireGalviEvent[\s\S]*galvicare_session_id:params\.session_id\|\|getAnalyticsSessionId\(\)/);
 });
 

@@ -1,3 +1,4 @@
+import { assertTagFreeCare } from './assert-tag-free-care.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const PRESTRIPE = process.argv.includes('--prestripe');
@@ -237,6 +238,8 @@ if (!PRESTRIPE) {
     }
   }
 }
+
+assertTagFreeCare(html);
 
 const output = PRESTRIPE ? 'index.production.prestripe.html' : 'index.production.html';
 writeFileSync(output, html.replace(/[ \t]+$/gm, ''), 'utf8');
