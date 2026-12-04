@@ -1,0 +1,24 @@
+name: GalviStudio controlled production recipient preflight
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/galvistudio-production-recipient-preflight.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    environment: production
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check exact authorized recipient without exposing records
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --json --command "SELECT (SELECT count(*) FROM gv1_founders WHERE lower(email)='kblack723@yahoo.com') canonical_founders,(SELECT count(DISTINCT c.bmr_id) FROM gv1_principal_contexts c JOIN gv1_founders f ON f.founder_id=c.founder_id WHERE lower(f.email)='kblack723@yahoo.com' AND c.status='active') active_records,(SELECT count(*) FROM gv1_customer_accounts WHERE email_normalized='kblack723@yahoo.com') accounts,(SELECT count(*) FROM founders WHERE lower(email)='kblack723@yahoo.com') legacy_founders" | jq -ce '.[0].results'
+          base=https://galvicare-0-5-production.mrgalvipro.workers.dev
+          curl -fsS "$base/access" -o /tmp/access
+          grep -Fq 'Secure GalviChart access' /tmp/access
+          echo 'production_direct_access=present'
