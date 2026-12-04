@@ -27,3 +27,9 @@ test('GalviBoard is printable and remains a read-only D1 projection',()=>{
   assert.match(html,/printGalviBoard/);assert.match(ui,/window\.print\(\)/);assert.match(css,/@media print/);
   assert.match(svc,/buildBaseGalviBoard/);assert.doesNotMatch(svc,/\bINSERT\b|\bUPDATE\b|\bDELETE\b/i);
 });
+
+
+test('GalviBoard clears prior executive metrics before a new authenticated request',()=>{
+  const ui=read('clinician-portal/day7-galviboard.js');
+  assert.match(ui,/loading=true;renderCommercialConversion\(\);renderCommandMetrics\(\);host\.innerHTML=/);
+});
