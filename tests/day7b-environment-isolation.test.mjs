@@ -30,7 +30,7 @@ test('Day 7A Worker remains the QA/build source without product-logic rewrite', 
 test('Production keeps the current GalviCare security boundary and approved entry point', () => {
   expectIncludes(prodWrangler, [
     '"name": "galvicare-0-5-production"',
-    '"main": "worker/production-entry.js"',
+    '"main": "worker/production-galvivault-integration.js"',
     '"ENVIRONMENT": "production"',
     '"APP_ENV": "production"',
     '"RELEASE_BRANCH": "main"'
@@ -68,7 +68,7 @@ test('Day 1, Day 7D and Production Worker services are distinct', () => {
   ]);
   expectIncludes(prodWrangler, [
     '"name": "galvicare-0-5-production"',
-    '"main": "worker/production-entry.js"'
+    '"main": "worker/production-galvivault-integration.js"'
   ]);
 });
 
@@ -153,4 +153,12 @@ test('Production GalviSight prerequisite always binds the exact GalviShot produc
   expectExcludes(qaWorker, [
     'await hasProductEntitlement(db, sessionId) || hasQaOverride(env, payload)'
   ]);
+});
+
+
+test('All production Wrangler entrypoints share the same exact runtime and DB', () => {
+  const canonical = JSON.parse(readFileSync(new URL('../wrangler.production-galvivault.jsonc', import.meta.url), 'utf8'));
+  assert.deepEqual(JSON.parse(prodWrangler), canonical);
+  assert.equal(canonical.vars.GALVIVAULT_DAY9_CONTINUITY_BRIDGE, 'true');
+  assert.equal(canonical.vars.FIXTURE_MODE, 'false');
 });
