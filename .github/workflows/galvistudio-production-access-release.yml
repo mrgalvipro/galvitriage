@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify production OAuth readiness route syntax
+        run: node --check worker/day8-day7-entry.js && node --check worker/domain/day7-customer-access-service.js
       - name: Verify exact production config and regression
         run: |
           set -euo pipefail
@@ -58,6 +60,8 @@ jobs:
             grep -Fq 'Secure GalviChart access' /tmp/access
             code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/chart")
             test "$code" = 401
+            oauth_code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/day7/clinician/gmail-oauth-readiness")
+            test "$oauth_code" = 401
             echo "Smoke $attempt passed for $new"
           done
           trap - ERR
