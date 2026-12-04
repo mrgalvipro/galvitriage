@@ -176,6 +176,7 @@ export default {
       }, 200, { ...runtimeHeaders, 'X-GalviVault-Production-Schema': '0006' });
     }
 
+    if (bridgeEnabled && request.method === 'GET' && url.pathname === '/api/v1/operator/galviboard') return withHeaders(await productionWorker.fetch(request,env,ctx),runtimeHeaders);
     if (isClinicianApi(url.pathname)) {
       const response = await clinicianWorker.fetch(request, env, ctx);
       return bridgeEnabled ? withHeaders(response, runtimeHeaders) : response;
