@@ -212,3 +212,25 @@ test('email invitation has precedence over legacy restoration and a dedicated fa
   assert.match(page,/d\?\.activated!==true/);
   assert.match(page,/history\.replaceState/);
 });
+
+test('secure access refresh offers authenticated re-entry and rejects mismatched records',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const source=read('qa-frontend-worker.js').split('const ACCESS_HTML = `')[1].split('</script></body></html>`')[0].split('<script>')[1];
+  function fixture(hash, mismatch=false){
+    const calls=[],nodes={};
+    function node(){return {hidden:false,value:'',textContent:'',children:[],appendChild(n){this.children.push(n)},replaceChildren(){this.children=[]},removeAttribute(){},addEventListener(_,fn){this.submit=fn},querySelector(){return nodes.button}}}
+    for(const id of ['activate','status','chart','password','email','login-email','password-label','button'])nodes[id]=node();
+    nodes.email.value='qa@example.test';nodes.password.value='synthetic-password';
+    runInNewContext(source,{URLSearchParams,location:{hash,pathname:'/access'},history:{replaceState(){calls.push('strip')}},document:{getElementById:id=>nodes[id],createElement:node},fetch:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>url.endsWith('/chart')?{success:true,status:'ok',data:{activated:true,principal_id:'p',bmr_id:mismatch?'other':'b',sections:{}}}:{success:true,data:{galvichart_open_allowed:true,principal_id:'p',bmr_id:'b',legacy_session_id:'s'}}}}});
+    return {calls,nodes};
+  }
+  const fresh=fixture('#galviaccess=gva1_'+'a'.repeat(64));
+  assert.equal(fresh.calls[0],'strip');await fresh.nodes.activate.submit({preventDefault(){}});
+  assert.match(fresh.calls[1].url,/activate$/);assert.equal(fresh.nodes.activate.hidden,true);
+  const refresh=fixture('');
+  assert.equal(refresh.nodes['login-email'].hidden,false);assert.equal(refresh.calls.length,1);
+  await refresh.nodes.activate.submit({preventDefault(){}});
+  assert.match(refresh.calls[1].url,/login$/);assert.equal(refresh.nodes.activate.hidden,true);
+  const wrong=fixture('',true);await wrong.nodes.activate.submit({preventDefault(){}});
+  assert.match(wrong.nodes.status.textContent,/does not match/);assert.equal(wrong.nodes.chart.children.length,0);
+});
