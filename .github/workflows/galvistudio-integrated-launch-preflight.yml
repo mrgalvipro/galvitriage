@@ -1,0 +1,49 @@
+name: GalviStudio integrated production launch preflight (read only)
+on:
+  push:
+    branches: [qa-revamped-galvicare-0-5]
+    paths: [.github/workflows/galvistudio-integrated-launch-preflight.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.repository == 'mrgalvipro/galvitriage' && github.ref == 'refs/heads/qa-revamped-galvicare-0-5'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Inspect production database schema only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.120.0 d1 execute galvivault-0-5-production --remote --config wrangler.production-galvivault.jsonc --json --command "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('gv1_customer_accounts','gv1_customer_login_invites','gv1_customer_login_sessions','gv1_business_medical_records','gv1_prefounder_care_events','integration_trace','payments') ORDER BY name;" | jq '[.[].results[]|.name]'
+      - name: Inspect production Worker binding presence only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 20 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/galvicare-0-5-production/settings" |
+            jq -e 'select(.success==true) | [.result.bindings[] | select(.name|test("GMAIL|HUBSPOT|GA4|CLARITY|SEARCH_CONSOLE|GALVIBOARD|GALVICARE_CUSTOMER_URL")) | {name,type}]'
+      - name: Public production health and access route probe (no credentials, no writes)
+        run: |
+          set -euo pipefail
+          base=https://galvicare-0-5-production.mrgalvipro.workers.dev
+          for path in /health /ready /access; do
+            code=$(curl -sS --max-time 20 -o /tmp/probe -w '%{http_code}' "$base$path")
+            printf '%s HTTP %s\n' "$path" "$code"
+            if [ "$path" = /access ]; then
+              if grep -Fq 'Secure GalviChart access' /tmp/probe; then echo secure_access_page=true; else echo secure_access_page=false; fi
+            fi
+          done
+          curl -sSL --max-time 20 https://www.galvipro.com -o /tmp/site
+          for marker in G-V5ZPM5L19T xswd8m446z; do
+            if grep -Fq "$marker" /tmp/site; then echo "$marker present"; else echo "$marker not detected in initial HTML"; fi
+          done
