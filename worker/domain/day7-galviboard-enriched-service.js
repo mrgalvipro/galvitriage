@@ -1,3 +1,4 @@
+import { externalExecutiveMetrics } from './galvianalytics-external.js';
 import { buildGalviBoard as buildBaseGalviBoard } from './day7-galviboard-service.js';
 
 const first=(db,sql,...p)=>db.prepare(sql).bind(...p).first();
@@ -163,6 +164,7 @@ export async function buildGalviBoard(env,ctx,identity){
   };
   base.clinic_metrics=clinic;
   base.analytics_phase_a={commercial_conversion:conversion};
+  base.external_executive_metrics=await externalExecutiveMetrics(env);
   if(base.four_pillars?.founder_development?.metrics){
     base.four_pillars.founder_development.metrics.active_prefounder_contexts=contextRows;
     base.four_pillars.founder_development.metrics.unique_prefounder_principals=uniquePeople;
