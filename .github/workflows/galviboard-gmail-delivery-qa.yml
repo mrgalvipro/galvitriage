@@ -1,0 +1,26 @@
+name: GalviBoard controlled Gmail delivery QA
+on:
+  push:
+    branches: [qa-revamped-galvicare-0-5]
+    paths: [.github/workflows/galviboard-gmail-delivery-qa.yml]
+permissions:
+  contents: read
+concurrency:
+  group: galviboard-gmail-delivery-qa
+  cancel-in-progress: false
+jobs:
+  delivery:
+    if: github.repository == 'mrgalvipro/galvitriage' && github.ref == 'refs/heads/qa-revamped-galvicare-0-5'
+    runs-on: ubuntu-latest
+    environment: qa
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Send one controlled GalviChart QA invitation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/qa-gmail-delivery-canary.mjs
