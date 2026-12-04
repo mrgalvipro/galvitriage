@@ -176,7 +176,41 @@ function renderDecisionQueue(attention) {
   target.innerHTML = queue + coverage;
 }
 
+function renderGrowthModules(e = {}) {
+  const count = value => Number.isFinite(value) && value >= 0 ? fmt(value) : 'Unavailable';
+  const available = (provider, key) => count(provider?.state === 'available' ? provider.metrics?.[key] : null);
+  const state = provider => (provider?.state || 'unavailable').replaceAll('_', ' ');
+  const renderRows = (selector, caption, rows) => {
+    const target = $(selector);
+    if (target) target.innerHTML = '<p class="small">' + esc(caption) + '</p><ul class="ed-list">' +
+      rows.map(([label, value]) => '<li><strong>' + esc(label) + '</strong><span>' + esc(value) + '</span></li>').join('') + '</ul>';
+  };
+
+  renderRows('#edAcquisitionMetrics', 'GA4 · 7 complete days (' + state(e.ga4) +
+    '). Search Console · 7 days ending four days ago (' + state(e.search_console) + ').', [
+    ['GA4 sessions', available(e.ga4, 'sessions')],
+    ['GA4 total users', available(e.ga4, 'total_users')],
+    ['GA4 engaged sessions', available(e.ga4, 'engaged_sessions')],
+    ['Organic search clicks', available(e.search_console, 'clicks')],
+    ['Organic search impressions', available(e.search_console, 'impressions')],
+    ['HubSpot new contacts · last 7 days', available(e.hubspot, 'new_contacts_7d')],
+    ['Customer first touch and channel conversion', 'Linked cohort evidence pending']
+  ]);
+
+  const clarity = e.clarity;
+  const friction = clarity?.state === 'available' || clarity?.state === 'stale' ? clarity.metrics : null;
+  const updated = clarity?.as_of ? ' · Snapshot ' + clarity.as_of : '';
+  renderRows('#edFrictionMetrics', 'Clarity · preceding 24-hour snapshot (' + state(clarity) + ')' + updated, [
+    ['Rage clicks', count(friction?.rage_clicks?.totalCount)],
+    ['Dead clicks', count(friction?.dead_clicks?.totalCount)],
+    ['Excessive scroll events', count(friction?.excessive_scroll?.totalCount)],
+    ['Quick backs', count(friction?.quickbacks?.totalCount)],
+    ['Script errors', count(friction?.script_errors?.totalCount)]
+  ]);
+}
+
 function renderCommandMetrics(data) {
+  renderGrowthModules(data?.external_executive_metrics);
   renderDecisionQueue(data?.executive_attention);
   const target = $('#edCommandMetrics');
   if (!target) return;
@@ -219,12 +253,8 @@ function installDecisionModules() {
       ${signals.map(([label, weight]) => `<label class="ed-signal"><input type="checkbox" value="${weight}"><span>${label}</span><strong>+${weight}</strong></label>`).join('')}
       <meter min="0" max="120" value="0" aria-label="Simulated score"></meter><output aria-live="polite"></output>
       <p class="small">Browser 0–34 · Searcher 35–74 · Buyer 75+. Scenario inputs are never saved to a customer record.</p></form>`),
-    card('edAcquisition', 'Customer Acquisition & Attribution Intelligence', 'Public collection is deferred.', list([
-      ['Acquisition channel and first touch', 'Unavailable'], ['Channel conversion', 'Unavailable'], ['Acquisition cost', 'Finance inputs pending']
-    ])),
-    card('edFriction', 'Customer Conversion & Friction Intelligence', 'Public Clarity measurement is deferred.', list(
-      ['Rage clicks', 'Dead clicks', 'Excessive scroll', 'Quick backs', 'Script errors'].map(label => [label, 'Unavailable'])
-    )),
+    card('edAcquisition', 'Customer Acquisition & Attribution Intelligence', 'Aggregate reporting.', '<div id="edAcquisitionMetrics" aria-live="polite"></div>'),
+    card('edFriction', 'Customer Conversion & Friction Intelligence', 'Aggregate friction reporting.', '<div id="edFrictionMetrics" aria-live="polite"></div>'),
     card('edResource', 'Strategic Resource Allocation Simulator', 'Scenario assumptions only.', inputGroup('edResourceForm', [
       ['Campaign investment', 1000, 10000, 0, 10, '$'], ['Acquisition cost per customer', 50, 500, 1, 1, '$'],
       ['Revenue per acquired customer', 200, 2000, 0, 1, '$'], ['Gross margin', 60, 100, 0, 1, '%']

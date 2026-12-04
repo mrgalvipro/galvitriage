@@ -31,7 +31,7 @@ jobs:
           cmp wrangler.production.jsonc wrangler.production-galvivault.jsonc
           node --test tests/production-galvivault-integration.test.mjs
           npm run day7b:gate
-          node --test tests/galvianalytics-clarity.test.mjs tests/day7-galviboard-executive-queue.test.mjs
+          node --test tests/galvianalytics-clarity.test.mjs tests/day7-galviboard-executive-queue.test.mjs tests/day7-galviboard-growth-modules.test.mjs
           node --check clinician-portal/day7-galviboard.js
           npm run day7b:build-production-frontend
           node --input-type=module -e "import { readFileSync } from 'node:fs'; import { assertTagFreeCare } from './scripts/assert-tag-free-care.mjs'; assertTagFreeCare(readFileSync('index.html', 'utf8'));"
@@ -54,7 +54,7 @@ jobs:
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day1/0901_galvianalytics_clarity_cache.sql
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day8/0008_customer_360_grants.sql
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day8/0009_prefounder_confirmed_treatment_start.sql
-          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/galvicare-0-5-production/settings" | jq -e 'if .success then [.result.bindings[]?.name] as $names | ["GALVIANALYTICS_GOOGLE_ACCESS_TOKEN","GALVIANALYTICS_GA4_PROPERTY_ID","GALVIANALYTICS_SEARCH_CONSOLE_SITE","GALVIANALYTICS_CLARITY_API_TOKEN","HUBSPOT_PRIVATE_APP_TOKEN"] | map(. as $n | {binding:$n,present:($names|index($n)!=null)}) else error("Could not inspect binding presence") end'
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/galvicare-0-5-production/settings" | jq -e 'if .success then [.result.bindings[]?.name] as $names | ["GALVIANALYTICS_GOOGLE_CLIENT_ID","GALVIANALYTICS_GOOGLE_CLIENT_SECRET","GALVIANALYTICS_GOOGLE_REFRESH_TOKEN","GALVIANALYTICS_GOOGLE_ACCESS_TOKEN","GALVIANALYTICS_GA4_PROPERTY_ID","GALVIANALYTICS_SEARCH_CONSOLE_SITE","GALVIANALYTICS_CLARITY_API_TOKEN","HUBSPOT_PRIVATE_APP_TOKEN"] | map(. as $n | {binding:$n,present:($names|index($n)!=null)}) else error("Could not inspect binding presence") end'
       - name: Upload and explicitly promote one version
         run: |
           set -euo pipefail
@@ -97,6 +97,8 @@ jobs:
             curl -fsS "$base/operator/day7-galviboard.js" -o /tmp/boardjs
             grep -Fq "GalviAnalytics external growth intelligence" /tmp/boardjs
             grep -Fq "edDecisionSignals" /tmp/boardjs
+            grep -Fq "edAcquisitionMetrics" /tmp/boardjs
+            grep -Fq "edFrictionMetrics" /tmp/boardjs
             echo "Executive asset verified"
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/galviboard")" = 401
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/commercial-reassessment-queue")" = 401

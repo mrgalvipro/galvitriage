@@ -46,16 +46,70 @@ async function claritySnapshot(env,now){
     return {state:row?.status==='available'?'available':row?.metrics_json?'stale':'unavailable',metrics:row?.metrics_json?JSON.parse(row.metrics_json):null,as_of:row?.as_of||null,window:'previous_24_hours'};
   }catch{return {state:'cache_not_ready',metrics:null};}
 }
+const googleTokens = new WeakMap();
+
+function googleReportingCredentials(env) {
+  const clientId = clean(env.GALVIANALYTICS_GOOGLE_CLIENT_ID);
+  const clientSecret = clean(env.GALVIANALYTICS_GOOGLE_CLIENT_SECRET);
+  const refreshToken = clean(env.GALVIANALYTICS_GOOGLE_REFRESH_TOKEN);
+  return clientId && clientSecret && refreshToken ? { clientId, clientSecret, refreshToken } : null;
+}
+
+async function googleReportingToken(env, credentials) {
+  if (!credentials) return clean(env.GALVIANALYTICS_GOOGLE_ACCESS_TOKEN);
+
+  const cached = googleTokens.get(env);
+  if (cached && cached.expiresAt > Date.now()) return cached.token;
+  if (cached?.pending) return cached.pending;
+
+  const exchange = async () => {
+    const response = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      body: new URLSearchParams({
+        client_id: credentials.clientId,
+        client_secret: credentials.clientSecret,
+        refresh_token: credentials.refreshToken,
+        grant_type: 'refresh_token'
+      }),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) throw new Error('google_reporting_authorization_failed');
+
+    const result = await response.json();
+    const token = clean(result.access_token);
+    if (!token) throw new Error('google_reporting_token_missing');
+
+    const expiresIn = Number(result.expires_in);
+    const cacheMs = Number.isFinite(expiresIn) ? Math.max(0, expiresIn - 60) * 1000 : 0;
+    googleTokens.set(env, { token, expiresAt: Date.now() + cacheMs });
+    return token;
+  };
+
+  const pending = exchange().catch(error => {
+    googleTokens.delete(env);
+    throw error;
+  });
+  googleTokens.set(env, { pending });
+  return pending;
+}
+
 export async function externalExecutiveMetrics(env,now=new Date()){
   const as_of=now.toISOString(),date=d=>new Date(now.getTime()-d*86400000).toISOString().slice(0,10);
-  const gaToken=clean(env.GALVIANALYTICS_GOOGLE_ACCESS_TOKEN),property=clean(env.GALVIANALYTICS_GA4_PROPERTY_ID),site=clean(env.GALVIANALYTICS_SEARCH_CONSOLE_SITE),hub=clean(env.HUBSPOT_PRIVATE_APP_TOKEN);
+  const property=clean(env.GALVIANALYTICS_GA4_PROPERTY_ID),site=clean(env.GALVIANALYTICS_SEARCH_CONSOLE_SITE),hub=clean(env.HUBSPOT_PRIVATE_APP_TOKEN);
+  const credentials = googleReportingCredentials(env);
+  const googleConfigured = Boolean(credentials || clean(env.GALVIANALYTICS_GOOGLE_ACCESS_TOKEN));
+  const ga4Configured = googleConfigured && /^\d+$/.test(property);
+  const searchConsoleConfigured = googleConfigured && Boolean(site);
+  const googleToken = ga4Configured || searchConsoleConfigured
+    ? googleReportingToken(env, credentials)
+    : null;
   const [ga4,search_console,hubspot,clarity]=await Promise.all([
-    source(gaToken&&/^\d+$/.test(property),async()=>{
-      const p=await request('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',gaToken,{dateRanges:[{startDate:date(7),endDate:date(1)}],metrics:[{name:'sessions'},{name:'totalUsers'},{name:'engagedSessions'}]});
+    source(ga4Configured,async()=>{
+      const p=await request('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',await googleToken,{dateRanges:[{startDate:date(7),endDate:date(1)}],metrics:[{name:'sessions'},{name:'totalUsers'},{name:'engagedSessions'}]});
       const v=p.rows?.[0]?.metricValues||[];return {sessions:metric(v[0]?.value),total_users:metric(v[1]?.value),engaged_sessions:metric(v[2]?.value)};
     }),
-    source(gaToken&&site,async()=>{
-      const p=await request('https://searchconsole.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(site)+'/searchAnalytics/query',gaToken,{startDate:date(10),endDate:date(4),rowLimit:1});
+    source(searchConsoleConfigured,async()=>{
+      const p=await request('https://searchconsole.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(site)+'/searchAnalytics/query',await googleToken,{startDate:date(10),endDate:date(4),rowLimit:1});
       const r=p.rows?.[0];return {clicks:metric(r?.clicks),impressions:metric(r?.impressions),ctr:metric(r?.ctr),position:metric(r?.position)};
     }),
     source(hub,async()=>{
