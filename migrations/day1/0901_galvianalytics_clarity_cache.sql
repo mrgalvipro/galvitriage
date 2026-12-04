@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS gv_analytics_clarity_cache (id TEXT PRIMARY KEY CHECK(id='aggregate'), next_refresh_at TEXT NOT NULL, metrics_json TEXT, as_of TEXT, status TEXT NOT NULL DEFAULT 'unavailable');
