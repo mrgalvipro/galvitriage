@@ -73,10 +73,13 @@ jobs:
             curl -fsS "$base/access/canary" -o /tmp/canary
             grep -Fq "CONTROLLED PRODUCTION TEST ONLY" /tmp/canary
             test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/canary/issue")" = 401
-            curl -fsS "$base/operator/galviboard.html" -o /tmp/board
+            curl -fsSL --max-redirs 3 "$base/operator/galviboard.html" -o /tmp/board
+            echo "Board HTML retrieved"
             grep -Fq "PRODUCTION" /tmp/board
+            echo "Board environment verified"
             curl -fsS "$base/operator/day7-galviboard.js" -o /tmp/boardjs
             grep -Fq "GalviAnalytics external growth intelligence" /tmp/boardjs
+            echo "Executive asset verified"
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/galviboard")" = 401
             echo "Smoke $attempt passed for $new"
           done
