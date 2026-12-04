@@ -28,23 +28,36 @@ jobs:
           jq -e '.name=="galvicare-0-5-production" and .vars.ENVIRONMENT=="production" and .vars.FIXTURE_MODE=="false" and .keep_vars==true and .d1_databases[0].database_name=="galvivault-0-5-production"' wrangler.production-galvivault.jsonc
           node --test tests/production-galvivault-integration.test.mjs
           npm run day7b:gate
-      - name: Deploy bounded direct access with rollback on smoke failure
+      - name: Upload and explicitly promote one version
         run: |
           set -euo pipefail
           name=galvicare-0-5-production
           base=https://galvicare-0-5-production.mrgalvipro.workers.dev
-          npx --yes wrangler@4.120.0 deployments status --name "$name" --json >/tmp/before.json
-          jq -c '[..|objects|select(.version_id?)|{version_id,percentage}]' /tmp/before.json
-          old=$(jq -er '[..|objects|select(.version_id? and .percentage==100)|.version_id]|unique|if length==1 then .[0] else error("No unique rollback version") end' /tmp/before.json)
-          rollback(){ npx --yes wrangler@4.120.0 versions deploy "$old@100%" --name "$name" -y; }
+          status(){ npx --yes wrangler@4.120.0 deployments status --name "$name" --json | jq -er '[..|objects|select(.version_id? and .percentage==100)|.version_id]|unique|if length==1 then .[0] else error("No unique deployment") end'; }
+          old=$(status)
+          npx --yes wrangler@4.120.0 versions upload --config wrangler.production-galvivault.jsonc --message "Direct access $GITHUB_SHA" | tee /tmp/upload.txt
+          new=$(sed -nE 's/.*(Worker Version ID|Version ID): ([a-f0-9-]+).*/\2/p' /tmp/upload.txt | tail -1)
+          test -n "$new"
+          test "$(status)" = "$old"
+          npx --yes wrangler@4.120.0 versions deploy "$new@100%" --config wrangler.production-galvivault.jsonc --message "Direct access $GITHUB_SHA" -y
+          rollback(){
+            current=$(status)
+            if test "$current" = "$new"; then
+              npx --yes wrangler@4.120.0 versions deploy "$old@100%" --config wrangler.production-galvivault.jsonc -y
+            else
+              echo "Unexpected deployment $current; not overwriting it"
+            fi
+          }
           trap rollback ERR
-          npx --yes wrangler@4.120.0 deploy --config wrangler.production-galvivault.jsonc
-          curl -fsS "$base/health" >/dev/null
-          curl -fsS "$base/ready" >/dev/null
-          curl -fsS "$base/access" | grep -Fq 'Secure GalviChart access'
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/chart")
-          test "$code" = 401
+          for attempt in 1 2 3; do
+            sleep 10
+            test "$(status)" = "$new"
+            curl -fsS "$base/health" -o /tmp/health
+            curl -fsS "$base/ready" -o /tmp/ready
+            curl -fsS "$base/access?release=$GITHUB_SHA" -o /tmp/access
+            grep -Fq 'Secure GalviChart access' /tmp/access
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/chart")
+            test "$code" = 401
+            echo "Smoke $attempt passed for $new"
+          done
           trap - ERR
-          sleep 15
-          curl -fsS "$base/access?release=$GITHUB_SHA" | grep -Fq "Secure GalviChart access"
-          npx --yes wrangler@4.120.0 deployments status --name "$name" --json | jq -c '[..|objects|select(.version_id?)|{version_id,percentage}]'
