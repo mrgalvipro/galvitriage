@@ -90,7 +90,7 @@ const SECURITY_HEADERS = Object.freeze({
   'Content-Security-Policy': "default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://buy.stripe.com"
 });
 
-const QA_RUNTIME_HTML=QA_HTML.replace(/<head[^>]*>/i,m=>m+INVITE_REDIRECT).replace('</body>',`<script>${PHASE_B_BROWSER_PATCH}</script><script>${CUSTOMER_ACCESS_PATCH}</script></body>`);
+const QA_RUNTIME_HTML=QA_HTML.replace(/<head[^>]*>/i,m=>m+INVITE_REDIRECT).replace('async function routeGalviCareOnLoad(){',"async function routeGalviCareOnLoad(){if(window.__galviInviteNavigation||new URLSearchParams(location.hash.slice(1)).has('galviaccess'))return true;").replace('if(returnToken)exchangeSecureReturn',"if(window.__galviInviteNavigation||new URLSearchParams(location.hash.slice(1)).has('galviaccess'))return; if(returnToken)exchangeSecureReturn").replace('</body>',`<script>${PHASE_B_BROWSER_PATCH}</script><script>${CUSTOMER_ACCESS_PATCH}</script></body>`);
 
 export default {
   async fetch(request, env) {

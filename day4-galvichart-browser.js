@@ -401,7 +401,6 @@
       secureReturnSignature:SECURE_RETURN_SIGNATURE
     });
 
-    if(window.__galviInviteNavigation||new URLSearchParams(location.hash.slice(1)).has('galviaccess'))return;
     if(returnToken)exchangeSecureReturn(returnToken).catch(()=>{});
     else if(localStorage.getItem(OPEN_STORE)==='1'&&session())openChart().catch(()=>{});
     console.info(RETURN_SIGNATURE,'active');
