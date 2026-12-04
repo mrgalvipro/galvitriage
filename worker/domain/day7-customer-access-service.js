@@ -177,13 +177,19 @@ function customerUrl(env,token){
   const split=base.split('#')[0],fragment=(base.includes('#')?base.split('#').slice(1).join('#'):'galvitriage').replace(/^#/,'');
   return `${split}#${fragment||'galvitriage'}&galviaccess=${encodeURIComponent(token)}`;
 }
-async function hubSpotNotification(env,email,activationUrl){
-  const token=clean(env.HUBSPOT_PRIVATE_APP_TOKEN),emailId=clean(env.HUBSPOT_TRANSACTIONAL_EMAIL_ID);
-  if(!token||!emailId)return {attempted:false,status:'skipped_not_configured'};
+function transactionalEmailConfig(env){
+  const qa=env.ENVIRONMENT==='qa',production=env.ENVIRONMENT==='production';
+  const token=clean(qa?env.HUBSPOT_QA_PRIVATE_APP_TOKEN:production?env.HUBSPOT_PRIVATE_APP_TOKEN:'');
+  const emailId=clean(qa?env.HUBSPOT_QA_TRANSACTIONAL_EMAIL_ID:production?env.HUBSPOT_TRANSACTIONAL_EMAIL_ID:'');
+  return {token,emailId,configured:Boolean(token&&/^\d+$/.test(emailId)&&Number.isSafeInteger(Number(emailId))&&Number(emailId)>0)};
+}
+export async function hubSpotNotification(env,email,activationUrl){
+  const {token,emailId,configured}=transactionalEmailConfig(env);
+  if(!configured)return {attempted:false,status:'skipped_not_configured'};
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
   try{
     const response=await fetch('https://api.hubapi.com/marketing/v3/transactional/single-email/send',{method:'POST',signal:controller.signal,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({emailId:Number(emailId)||emailId,message:{to:email},customProperties:{galvicare_update_url:activationUrl,galvicare_update_type:'Business Physician GalviChart update'}})});
-    return {attempted:true,status:response.ok?'delivered':'failed',provider_status:response.status};
+    return {attempted:true,status:response.ok?'accepted':'failed',provider_status:response.status};
   }catch(error){return {attempted:true,status:error?.name==='AbortError'?'timeout':'failed'};}finally{clearTimeout(timer);}
 }
 
@@ -265,7 +271,7 @@ export async function loginCustomerAccess(env,ctx,input){
 export async function customerAccessReadiness(env){
   const tables=await all(env.DB,`SELECT name FROM sqlite_master WHERE type='table' AND name IN ('gv1_customer_accounts','gv1_customer_login_invites','gv1_customer_login_sessions') ORDER BY name`);
   const kdfRuntimeReady=await passwordKdfSelfTest();
-  return {ready:tables.length===3&&kdfRuntimeReady,password_storage:'pbkdf2_sha256_salted_hash_only',password_kdf_version:PASSWORD_VERSION,password_iterations:PASSWORD_ITERATIONS,worker_pbkdf2_max_iterations:WORKER_PBKDF2_MAX_ITERATIONS,kdf_runtime_ready:kdfRuntimeReady,queue_scope:'business_health_membership_release_critical',hubspot_transactional_email_configured:Boolean(clean(env.HUBSPOT_PRIVATE_APP_TOKEN)&&clean(env.HUBSPOT_TRANSACTIONAL_EMAIL_ID)),tables:tables.map(x=>x.name),activation_write_contract:'staged_fail_closed_session_then_atomic_credential_invite_audit_with_compensation',manual_repair:'NO'};
+  return {ready:tables.length===3&&kdfRuntimeReady,password_storage:'pbkdf2_sha256_salted_hash_only',password_kdf_version:PASSWORD_VERSION,password_iterations:PASSWORD_ITERATIONS,worker_pbkdf2_max_iterations:WORKER_PBKDF2_MAX_ITERATIONS,kdf_runtime_ready:kdfRuntimeReady,queue_scope:'business_health_membership_release_critical',hubspot_transactional_email_configured:transactionalEmailConfig(env).configured,tables:tables.map(x=>x.name),activation_write_contract:'staged_fail_closed_session_then_atomic_credential_invite_audit_with_compensation',manual_repair:'NO'};
 }
 
 export const CUSTOMER_ACCESS_HEADER='X-Galvi-Customer-Access';

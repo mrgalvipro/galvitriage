@@ -156,3 +156,20 @@ test('customer and clinician runtime wrappers preserve inherited Day 7 and Day 8
   assert.match(customer,/import day7Worker from '.\/day7-entry\.js'/);assert.match(customer,/day7Worker\.fetch/);
   assert.match(clinician,/import day8Day6Worker from '.\/day8-day6-entry\.js'/);assert.match(clinician,/day8Day6Worker\.fetch/);
 });
+
+
+test('transactional verification never falls back to production credentials in QA and reports acceptance, not delivery',async t=>{
+  const {hubSpotNotification}=await import('../worker/domain/day7-customer-access-service.js');
+  const fetch=t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.match(url,/transactional\/single-email\/send$/);
+    assert.equal(options.headers.Authorization,'Bearer qa-token');
+    assert.equal(JSON.parse(options.body).emailId,123);
+    return new Response(null,{status:202});
+  });
+  const prod={ENVIRONMENT:'qa',HUBSPOT_PRIVATE_APP_TOKEN:'prod-token',HUBSPOT_TRANSACTIONAL_EMAIL_ID:'999'};
+  assert.equal((await hubSpotNotification(prod,'qa@example.invalid','https://example.invalid')).status,'skipped_not_configured');
+  assert.equal(fetch.mock.callCount(),0);
+  const qa={...prod,HUBSPOT_QA_PRIVATE_APP_TOKEN:'qa-token',HUBSPOT_QA_TRANSACTIONAL_EMAIL_ID:'123'};
+  assert.equal((await hubSpotNotification(qa,'qa@example.invalid','https://example.invalid')).status,'accepted');
+  assert.equal(fetch.mock.callCount(),1);
+});

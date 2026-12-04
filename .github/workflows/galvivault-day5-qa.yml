@@ -2,30 +2,7 @@ name: GalviVault Day 5 QA Governed Care
 
 on:
   workflow_dispatch:
-  push:
-    branches: [qa-revamped-galvicare-0-5]
-    paths:
-      - worker/day5-entry.js
-      - worker/day5-core-entry.js
-      - worker/day5-common.js
-      - worker/routes/care.js
-      - worker/domain/care-service.js
-      - worker/domain/day5-active-care-service.js
-      - worker/domain/day5-treatment-service.js
-      - worker/domain/day5-timeline-service.js
-      - worker/domain/day5-projection-service.js
-      - worker/repositories/care-repository.js
-      - migrations/day1/0005_day5_governed_care.sql
-      - migrations/day1/0006_day5_active_care_loop.sql
-      - migrations/day1/0007_day5_treatment_contract.sql
-      - migrations/day1/0590_day5_active_care_ledger_reconcile.sql
-      - tests/day5-care.test.mjs
-      - tests/day5-active-care.test.mjs
-      - scripts/day5-deployed-e2e.mjs
-      - scripts/day5-codex-bootstrap.sh
-      - wrangler.day5.json
-      - package.json
-      - .github/workflows/galvivault-day5-qa.yml
+  # Historical deployment is manual-only: Day 7 owns the cumulative QA Worker.
 
 permissions:
   contents: read

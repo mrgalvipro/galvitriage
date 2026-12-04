@@ -2,18 +2,7 @@ name: "GalviVault Day 2 QA Identity Continuity"
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - qa-revamped-galvicare-0-5
-    paths:
-      - ".github/workflows/day2-qa-identity-continuity.yml"
-      - "worker/day2.js"
-      - "migrations/day1/0002_day2_identity_continuity.sql"
-      - "tests/galvivault-day2-identity-continuity.test.mjs"
-      - "scripts/galvivault-day2-e2e.mjs"
-      - "scripts/verify-galvivault-day2-files.mjs"
-      - "wrangler.day2.json"
-      - "package.json"
+  # Legacy Day 2 deploy is manual-only; cumulative regression runs in Day 7.
 
 permissions:
   contents: write
