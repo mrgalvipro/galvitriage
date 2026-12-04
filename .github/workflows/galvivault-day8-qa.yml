@@ -19,6 +19,8 @@ on:
       - 'worker/domain/day6-catalog.js'
       - 'worker/domain/day7-membership-service.js'
       - 'worker/domain/day7-customer-access-service.js'
+      - 'worker/domain/gmail-patient-notification.js'
+      - 'scripts/qa-gmail-oauth-canary.mjs'
       - 'worker/auth/operator-identity.js'
       - 'worker/routes/operator-auth.js'
       - 'worker/routes/operator-workspace.js'
