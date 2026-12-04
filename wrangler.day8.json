@@ -4,6 +4,7 @@
   "main": "worker/day8-commercial-entry.js",
   "compatibility_date": "2026-08-01",
   "workers_dev": true,
+  "keep_vars": true,
   "preview_urls": false,
   "observability": {
     "enabled": true

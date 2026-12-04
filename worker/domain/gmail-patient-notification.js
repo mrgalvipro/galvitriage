@@ -1,0 +1,51 @@
+const clean = value => String(value ?? '').trim();
+const EMAIL = /^[^\s@<>;,\r\n]+@[^\s@<>;,\r\n]+\.[^\s@<>;,\r\n]+$/;
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
+
+export function gmailConfigured(env) {
+  return ['qa','production'].includes(env.ENVIRONMENT) &&
+    ['GMAIL_OAUTH_CLIENT_ID','GMAIL_OAUTH_CLIENT_SECRET','GMAIL_OAUTH_REFRESH_TOKEN'].every(key => Boolean(clean(env[key])));
+}
+function encodeRaw(message) {
+  const bytes = new TextEncoder().encode(message);
+  return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join('')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+}
+export async function sendPatientAccessEmail(env, email, activationUrl) {
+  const result = {provider:'gmail',attempted:false,status:'skipped_not_configured'};
+  if (!gmailConfigured(env)) return result;
+  if (!EMAIL.test(email)) return {...result,status:'invalid_recipient'};
+  let url;
+  try { url = new URL(activationUrl); } catch { return {...result,status:'invalid_activation_url'}; }
+  const allowed = env.ENVIRONMENT === 'qa'
+    ? ['galvicare-0-5-qa.mrgalvipro.workers.dev']
+    : ['www.galvipro.com','galvipro.com','galvicare-0-5-production.mrgalvipro.workers.dev'];
+  if (url.protocol !== 'https:' || !allowed.includes(url.hostname) || url.username || url.password || url.port || !/(?:^|&)galviaccess=gva1_[a-zA-Z0-9]+$/.test(url.hash.slice(1))) return {...result,status:'invalid_activation_url'};
+  const sender=clean(env.GMAIL_FROM_EMAIL);
+  if (sender && !EMAIL.test(sender)) return {...result,status:'invalid_sender'};
+  const signal = AbortSignal.timeout(10000);
+  try {
+    const tokenResponse = await fetch(TOKEN_URL,{method:'POST',signal,headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({
+      client_id:clean(env.GMAIL_OAUTH_CLIENT_ID),client_secret:clean(env.GMAIL_OAUTH_CLIENT_SECRET),
+      refresh_token:clean(env.GMAIL_OAUTH_REFRESH_TOKEN),grant_type:'refresh_token'
+    })});
+    if (!tokenResponse.ok) return {...result,attempted:true,status:'oauth_failed',provider_status:tokenResponse.status};
+    const {access_token}=await tokenResponse.json();
+    if (typeof access_token!=='string'||!access_token) return {...result,attempted:true,status:'oauth_failed'};
+    const raw=encodeRaw([
+      ...(sender ? ['From: GalviCare <'+sender+'>'] : []),
+      'To: '+email,
+      'Subject: Verify your GalviCare access',
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=UTF-8',
+      '', 'Your Business Physician has made an update available in GalviCare.',
+      'Use this one-time link to securely access your existing GalviChart:',
+      '', url.href, '', 'This invitation expires in 24 hours. If you did not expect it, disregard this email.',
+      '', 'GalviCare | Know Your Business Health'
+    ].join('\r\n'));
+    const response=await fetch(SEND_URL,{method:'POST',signal,headers:{Authorization:'Bearer '+access_token,'Content-Type':'application/json'},body:JSON.stringify({raw})});
+    if(!response.ok) return {...result,attempted:true,status:'send_failed',provider_status:response.status};
+    const message=await response.json();
+    return {...result,attempted:true,status:typeof message?.id==='string'&&message.id?'accepted':'send_unconfirmed',provider_status:response.status};
+  } catch { return {...result,attempted:true,status:signal.aborted?'timeout':'provider_error'}; }
+}

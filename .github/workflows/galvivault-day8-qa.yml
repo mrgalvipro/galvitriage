@@ -128,19 +128,21 @@ jobs:
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day8.json \
             --file=migrations/day8/0009_prefounder_confirmed_treatment_start.sql | tee -a /tmp/day8-migration.txt
 
-      - name: Provision QA transactional email bindings when supplied
+      - name: Provision Gmail OAuth QA bindings when supplied
         env:
-          HUBSPOT_QA_PRIVATE_APP_TOKEN: ${{ secrets.HUBSPOT_QA_PRIVATE_APP_TOKEN }}
-          HUBSPOT_QA_TRANSACTIONAL_EMAIL_ID: ${{ secrets.HUBSPOT_QA_TRANSACTIONAL_EMAIL_ID || vars.HUBSPOT_QA_TRANSACTIONAL_EMAIL_ID }}
+          GMAIL_OAUTH_CLIENT_ID: ${{ secrets.GMAIL_OAUTH_CLIENT_ID || vars.GMAIL_OAUTH_CLIENT_ID }}
+          GMAIL_OAUTH_CLIENT_SECRET: ${{ secrets.GMAIL_OAUTH_CLIENT_SECRET }}
+          GMAIL_OAUTH_REFRESH_TOKEN: ${{ secrets.GMAIL_OAUTH_REFRESH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "${HUBSPOT_QA_PRIVATE_APP_TOKEN:-}" && "${HUBSPOT_QA_TRANSACTIONAL_EMAIL_ID:-}" =~ ^[1-9][0-9]*$ ]]; then
-            printf '%s' "$HUBSPOT_QA_PRIVATE_APP_TOKEN" | npx --yes wrangler@4.120.0 secret put HUBSPOT_QA_PRIVATE_APP_TOKEN --config wrangler.day8.json
-            printf '%s' "$HUBSPOT_QA_TRANSACTIONAL_EMAIL_ID" | npx --yes wrangler@4.120.0 secret put HUBSPOT_QA_TRANSACTIONAL_EMAIL_ID --config wrangler.day8.json
-            echo 'QA transactional email bindings provisioned; inbox proof remains required.'
+          if [[ -n "${GMAIL_OAUTH_CLIENT_ID:-}" && -n "${GMAIL_OAUTH_CLIENT_SECRET:-}" && -n "${GMAIL_OAUTH_REFRESH_TOKEN:-}" ]]; then
+            for binding in GMAIL_OAUTH_CLIENT_ID GMAIL_OAUTH_CLIENT_SECRET GMAIL_OAUTH_REFRESH_TOKEN; do
+              printf '%s' "${!binding}" | npx --yes wrangler@4.120.0 secret put "$binding" --config wrangler.day8.json
+            done
+            echo 'QA Gmail OAuth bindings provisioned; inbox proof remains required.'
           else
-            echo 'QA transactional email credentials not supplied by Actions; existing Worker bindings left unchanged.'
+            echo 'QA Gmail OAuth credentials not supplied by Actions; existing Worker bindings left unchanged.'
           fi
 
       - name: Deploy exact Day 8 Worker + clinician assets

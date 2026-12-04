@@ -145,12 +145,11 @@ test('Membership clinician surface is Care Plan only and loads the patient-acces
   assert.doesNotMatch(ui,/treatmentForm=panel\.querySelector\('#treatment_event,#plan'\)/);
 });
 
-test('HubSpot notification remains an optional non-blocking adapter',()=>{
+test('Gmail notification remains an optional non-blocking adapter',()=>{
   const svc=read('worker/domain/day7-customer-access-service.js');
-  assert.match(svc,/HUBSPOT_PRIVATE_APP_TOKEN/);assert.match(svc,/HUBSPOT_TRANSACTIONAL_EMAIL_ID/);assert.match(svc,/marketing\/v3\/transactional\/single-email\/send/);assert.match(svc,/skipped_not_configured/);
-  assert.match(svc,/const hubspot=await hubSpotNotification/);
+  assert.match(svc,/const notification=await sendPatientAccessEmail/);
+  assert.match(svc,/gmail_oauth_configured:gmailConfigured/);
 });
-
 test('customer and clinician runtime wrappers preserve inherited Day 7 and Day 8 implementations',()=>{
   const customer=read('worker/day7-customer-entry.js'),clinician=read('worker/day8-day7-entry.js');
   assert.match(customer,/import day7Worker from '.\/day7-entry\.js'/);assert.match(customer,/day7Worker\.fetch/);
@@ -158,18 +157,34 @@ test('customer and clinician runtime wrappers preserve inherited Day 7 and Day 8
 });
 
 
-test('transactional verification never falls back to production credentials in QA and reports acceptance, not delivery',async t=>{
-  const {hubSpotNotification}=await import('../worker/domain/day7-customer-access-service.js');
-  const fetch=t.mock.method(globalThis,'fetch',async(url,options)=>{
-    assert.match(url,/transactional\/single-email\/send$/);
-    assert.equal(options.headers.Authorization,'Bearer qa-token');
-    assert.equal(JSON.parse(options.body).emailId,123);
-    return new Response(null,{status:202});
+test('Gmail uses Worker-local OAuth credentials and reports acceptance, not delivery',async t=>{
+  const {sendPatientAccessEmail}=await import('../worker/domain/gmail-patient-notification.js');
+  const env={ENVIRONMENT:'qa',GMAIL_OAUTH_CLIENT_ID:'client',GMAIL_OAUTH_CLIENT_SECRET:'secret',GMAIL_OAUTH_REFRESH_TOKEN:'refresh'};
+  const url='https://galvicare-0-5-qa.mrgalvipro.workers.dev/#galvitriage&galviaccess=gva1_fixture';
+  const fetch=t.mock.method(globalThis,'fetch',async(endpoint,options)=>{
+    if(endpoint==='https://oauth2.googleapis.com/token'){
+      assert.equal(options.body.get('refresh_token'),'refresh');
+      return Response.json({access_token:'temporary'});
+    }
+    assert.equal(endpoint,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+    assert.equal(options.headers.Authorization,'Bearer temporary');
+    const raw=Buffer.from(JSON.parse(options.body).raw,'base64url').toString();
+    assert.ok(raw.includes(url));assert.ok(raw.includes('To: qa@example.invalid'));
+    return Response.json({id:'message-1'});
   });
-  const prod={ENVIRONMENT:'qa',HUBSPOT_PRIVATE_APP_TOKEN:'prod-token',HUBSPOT_TRANSACTIONAL_EMAIL_ID:'999'};
-  assert.equal((await hubSpotNotification(prod,'qa@example.invalid','https://example.invalid')).status,'skipped_not_configured');
-  assert.equal(fetch.mock.callCount(),0);
-  const qa={...prod,HUBSPOT_QA_PRIVATE_APP_TOKEN:'qa-token',HUBSPOT_QA_TRANSACTIONAL_EMAIL_ID:'123'};
-  assert.equal((await hubSpotNotification(qa,'qa@example.invalid','https://example.invalid')).status,'accepted');
+  assert.equal((await sendPatientAccessEmail({ENVIRONMENT:'qa'},'qa@example.invalid',url)).status,'skipped_not_configured');
+  assert.equal((await sendPatientAccessEmail({...env,ENVIRONMENT:'production'},'qa@example.invalid',url)).status,'invalid_activation_url');
+  assert.equal((await sendPatientAccessEmail(env,'qa@example.invalid',url)).status,'accepted');
+  assert.equal(fetch.mock.callCount(),2);
+});
+
+test('Gmail OAuth rejection fails safely without attempting mail or leaking credentials',async t=>{
+  const {sendPatientAccessEmail}=await import('../worker/domain/gmail-patient-notification.js');
+  const env={ENVIRONMENT:'production',GMAIL_OAUTH_CLIENT_ID:'client',GMAIL_OAUTH_CLIENT_SECRET:'private-secret',GMAIL_OAUTH_REFRESH_TOKEN:'private-refresh'};
+  const url='https://www.galvipro.com/#galvitriage&galviaccess=gva1_fixture';
+  const fetch=t.mock.method(globalThis,'fetch',async()=>Response.json({error_description:'private-secret'},{status:400}));
+  const result=await sendPatientAccessEmail(env,'qa@example.invalid',url);
+  assert.deepEqual(result,{provider:'gmail',attempted:true,status:'oauth_failed',provider_status:400});
   assert.equal(fetch.mock.callCount(),1);
+  assert.doesNotMatch(JSON.stringify(result),/private/);
 });
