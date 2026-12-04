@@ -153,6 +153,8 @@ export default {
 
     if (bridgeEnabled && url.pathname.startsWith('/api/v1/day7/clinician/')) return withHeaders(await invitationWorker.fetch(request,env,ctx),runtimeHeaders);
 
+    if (bridgeEnabled && request.method === 'GET' && url.pathname === '/api/v1/operator/galviboard') return withHeaders(await productionWorker.fetch(request,env,ctx),runtimeHeaders);
+
     if (url.pathname === '/ready' && bridgeEnabled) {
       let ready = false;
       try { ready = await integrationReady(env); } catch {}
@@ -176,7 +178,6 @@ export default {
       }, 200, { ...runtimeHeaders, 'X-GalviVault-Production-Schema': '0006' });
     }
 
-    if (bridgeEnabled && request.method === 'GET' && url.pathname === '/api/v1/operator/galviboard') return withHeaders(await productionWorker.fetch(request,env,ctx),runtimeHeaders);
     if (isClinicianApi(url.pathname)) {
       const response = await clinicianWorker.fetch(request, env, ctx);
       return bridgeEnabled ? withHeaders(response, runtimeHeaders) : response;
