@@ -1,3 +1,4 @@
+import {productionEmailCanary} from './production-email-canary.js';
 import productionWorker from './production-entry.js';
 import canonicalWorker from './day2.js';
 import clinicianWorker from './day8-entry.js';
@@ -120,6 +121,7 @@ export default {
         }
       : {};
 
+    if (bridgeEnabled && (url.pathname === '/access/canary' || url.pathname.startsWith('/access/canary/'))) return productionEmailCanary(request,env);
     if (bridgeEnabled && url.pathname === '/access' && ['GET','HEAD'].includes(request.method)) {
       return new Response(request.method === 'HEAD' ? null : customerAccessPage, {headers:{
         'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
