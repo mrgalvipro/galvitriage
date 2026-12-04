@@ -20,8 +20,8 @@ jobs:
           root="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
           for worker in galvicare-0-5-production galvivault-day8-qa; do
             echo "Worker: $worker"
-            curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$root/$worker/deployments" | jq -ce '.result.deployments[:12] | map({id,source,created_on,versions:[.versions[]|{version_id,percentage}]})'
-            curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$root/$worker/versions" | jq -ce '.result.items[:12] | map({id,number,metadata:{created_on:.metadata.created_on,source:.metadata.source}})'
+            curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$root/$worker/deployments" | jq -ce '.result.deployments[:12] | map({id,source,created_on,author_type:(if .author_email then "account_actor" else "unspecified" end),versions:[.versions[]|{version_id,percentage}]})'
+            curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$root/$worker/versions" | jq -ce '.result.items[:12] | map({id,number,metadata:{created_on:.metadata.created_on,source:.metadata.source,author_type:(if .metadata.author_email then "account_actor" else "unspecified" end),message:.annotations["workers/message"]}})'
             curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$root/$worker/settings" | jq -ce '[.result.bindings[]|select(.name|test("GMAIL|ANALYTICS|HUBSPOT|CLARITY|SEARCH_CONSOLE"))|{name,type}]'
           done
       - name: Production public route status without credentials
