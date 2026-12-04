@@ -35,6 +35,19 @@ jobs:
           node --check clinician-portal/day7-galviboard.js
           npm run day7b:build-production-frontend
           node --input-type=module -e "import { readFileSync } from 'node:fs'; import { assertTagFreeCare } from './scripts/assert-tag-free-care.mjs'; assertTagFreeCare(readFileSync('index.html', 'utf8'));"
+      - name: Restore GalviBoard commercial delivery evidence schema
+        run: |
+          set -euo pipefail
+          config=wrangler.production-galvivault.jsonc
+          d1() { npx --yes wrangler@4.120.0 d1 execute DB --remote --config "$config" "$@"; }
+          d1 --command 'SELECT order_id FROM gv1_commercial_care_orders LIMIT 0;' --json >/dev/null
+          for migration in migrations/day1/0720_day7_stripe_systeme_treatment_delivery.sql migrations/day1/0730_day7_multi_sprint_systeme_fulfillment.sql; do
+            test "$(grep -c "^  ('D7A[34]'.*,'qa',$" "$migration")" = 1
+            sed "/^  ('D7A[34]'/s/,'qa',/,'production',/" "$migration" > /tmp/galviboard-delivery-schema.sql
+            d1 --file /tmp/galviboard-delivery-schema.sql
+          done
+          d1 --command "SELECT order_id, payment_status, enrollment_status FROM gv1_commercial_order_delivery LIMIT 0; SELECT order_id, completion_key, completion_status FROM gv1_systeme_course_fulfillments LIMIT 0;" --json >/dev/null
+          d1 --command "SELECT COUNT(*) AS verified FROM gv1_schema_migrations WHERE environment='production' AND ((migration_id='D7A3' AND checksum='gv1-d7a3-stripe-payment-systeme-fulfillment-v2') OR (migration_id='D7A4' AND checksum='gv1-d7a4-galvivault-multi-sprint-systeme-public-api-v1'));" --json | jq -e '.[0].results[0].verified == 2'
       - name: Apply dedicated aggregate cache and inspect provider binding presence
         run: |
           set -euo pipefail
