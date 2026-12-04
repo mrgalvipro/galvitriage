@@ -31,6 +31,13 @@ jobs:
           cmp wrangler.production.jsonc wrangler.production-galvivault.jsonc
           node --test tests/production-galvivault-integration.test.mjs
           npm run day7b:gate
+          node --test tests/galvianalytics-clarity.test.mjs
+          node --check clinician-portal/day7-galviboard.js
+      - name: Apply dedicated aggregate cache and inspect provider binding presence
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day1/0901_galvianalytics_clarity_cache.sql
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/galvicare-0-5-production/settings" | jq -e 'if .success then [.result.bindings[]?.name] as $names | ["GALVIANALYTICS_GOOGLE_ACCESS_TOKEN","GALVIANALYTICS_GA4_PROPERTY_ID","GALVIANALYTICS_SEARCH_CONSOLE_SITE","GALVIANALYTICS_CLARITY_API_TOKEN","HUBSPOT_PRIVATE_APP_TOKEN"] | map(. as $n | {binding:$n,present:($names|index($n)!=null)}) else error("Could not inspect binding presence") end'
       - name: Upload and explicitly promote one version
         run: |
           set -euo pipefail
@@ -66,6 +73,11 @@ jobs:
             curl -fsS "$base/access/canary" -o /tmp/canary
             grep -Fq "CONTROLLED PRODUCTION TEST ONLY" /tmp/canary
             test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/canary/issue")" = 401
+            curl -fsS "$base/operator/galviboard.html" -o /tmp/board
+            grep -Fq "PRODUCTION" /tmp/board
+            curl -fsS "$base/operator/day7-galviboard.js" -o /tmp/boardjs
+            grep -Fq "GalviAnalytics external growth intelligence" /tmp/boardjs
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/galviboard")" = 401
             echo "Smoke $attempt passed for $new"
           done
           trap - ERR
