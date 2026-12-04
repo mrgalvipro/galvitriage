@@ -274,7 +274,7 @@ if (process.env.DAY1_REMOTE_SMOKE === '1') {
   test('Production protection keeps Day 1 out of the Production entry and database', () => {
     assert.equal(exists('worker/production-entry.js'), true);
     const production = read('wrangler.production.jsonc');
-    assert.match(production, /worker\/production-entry\.js/);
+    assert.match(production, /worker\/production-galvivault-integration\.js/);
     assert.doesNotMatch(production, /worker\/day1\.js/);
     assert.doesNotMatch(production, /galvivault-0-5-qa/);
     assert.doesNotMatch(production, /cdf9042b-ab09-498a-ac66-010b6cce47d4/);
