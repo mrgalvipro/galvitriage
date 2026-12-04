@@ -259,10 +259,17 @@ export default {
       const assetUrl = new URL(request.url);
       assetUrl.pathname = pathname.slice('/operator'.length);
       const asset = await operatorWorker.fetch(new Request(assetUrl, request), productionEnv(env, request), ctx);
+      if ([301,302,303,307,308].includes(asset.status) && asset.headers.get('Location')) {
+        const target = new URL(asset.headers.get('Location'), assetUrl);
+        if (target.origin === assetUrl.origin && target.pathname.startsWith('/') && !target.pathname.startsWith('/operator/')) {
+          target.pathname = '/operator' + target.pathname;
+          return Response.redirect(target, asset.status);
+        }
+      }
       if (request.method !== 'GET' || !asset.ok || !asset.headers.get('Content-Type')?.startsWith('text/html')) {
         return asset;
       }
-      const title = assetUrl.pathname === '/galviboard.html'
+      const title = ['/galviboard.html','/galviboard'].includes(assetUrl.pathname)
         ? 'GalviBoard™ | Production'
         : 'GalviStudio Production Operator Workspace';
       return new HTMLRewriter()
