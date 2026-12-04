@@ -148,7 +148,36 @@ function installCustomer360() {
     }
   });
 }
+function renderDecisionQueue(attention) {
+  const target = $('#edDecisionSignals');
+  if (!target) return;
+
+  const labels = {
+    lifecycle_integrity_violations: 'Lifecycle integrity violations',
+    paid_not_enrolled: 'Paid treatment awaiting enrollment',
+    enrollment_exceptions: 'Enrollment exceptions',
+    completed_not_customer_confirmed: 'Completed treatment awaiting customer confirmation',
+    reassessments_pending: 'Business Physician reassessments',
+    lifecycle_reviews_pending: 'Lifecycle reviews',
+    clinic_reviews_pending: 'GalviClinic reviews'
+  };
+  if (!Array.isArray(attention?.decision_queue) || !Array.isArray(attention?.unavailable_signals)) {
+    target.textContent = 'Decision evidence unavailable.';
+    return;
+  }
+
+  const entries = attention.decision_queue.filter(item => Object.hasOwn(labels, item.key));
+  const unavailable = attention.unavailable_signals.filter(item => Object.hasOwn(labels, item.key));
+  const queue = entries.length
+    ? '<ul class="ed-list">' + entries.map(item => `<li><strong>${esc(labels[item.key])}</strong><span>${esc(fmt(item.count))}</span></li>`).join('') + '</ul>'
+    : unavailable.length ? '<p>No exceptions found in the available evidence.</p>' : '<p>No open exceptions.</p>';
+  const coverage = unavailable.length
+    ? '<p>Evidence unavailable for ' + unavailable.map(item => esc(labels[item.key])).join(', ') + '.</p>' : '';
+  target.innerHTML = queue + coverage;
+}
+
 function renderCommandMetrics(data) {
+  renderDecisionQueue(data?.executive_attention);
   const target = $('#edCommandMetrics');
   if (!target) return;
   const metrics = data?.four_pillars?.business_development?.metrics || {};
@@ -200,9 +229,7 @@ function installDecisionModules() {
       ['Campaign investment', 1000, 10000, 0, 10, '$'], ['Acquisition cost per customer', 50, 500, 1, 1, '$'],
       ['Revenue per acquired customer', 200, 2000, 0, 1, '$'], ['Gross margin', 60, 100, 0, 1, '%']
     ])),
-    card('edDecision', 'CEO Decision Intelligence Queue', 'Decision workflow placeholder.', list([
-      ['Observe and diagnose', 'Evidence review'], ['Decide and act', 'Owner and due date'], ['Measure and learn', 'Follow-up results']
-    ])),
+    card('edDecision', 'CEO Decision Intelligence Queue', 'Open exceptions from GalviVault.', '<div id="edDecisionSignals" aria-live="polite"></div>'),
     card('edCalculator', 'GalviAnalytics Conversion Optimization Calculator', 'Scenario assumptions only. Traffic and initial customer revenue are held constant.', inputGroup('edCalcForm', [
       ['Monthly website visitors', 1000, 20000, 0, 1, ''], ['Current paid conversion', 2, 20, 0, 0.1, '%'],
       ['Proposed paid conversion', 4, 20, 0, 0.1, '%'], ['Initial customer revenue', 100, 2000, 0, 1, '$']
