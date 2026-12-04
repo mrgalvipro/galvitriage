@@ -1,4 +1,4 @@
-import { sendPatientAccessEmail, gmailConfigured } from './gmail-patient-notification.js';
+import { sendPatientAccessEmail, gmailConfigured, probeGmailOAuth } from './gmail-patient-notification.js';
 import { GVError, clean, hash, newId, now, requireId } from '../day5-common.js';
 
 const INVITE_SCOPE='day7:customer-access:invite';
@@ -197,6 +197,10 @@ export async function issueCustomerAccessInvite(env,ctx,identity,bmrId,key){
   const receipt=await first(env.DB,`SELECT request_fingerprint FROM gv1_idempotency_keys WHERE scope=? AND idempotency_key=? LIMIT 1`,INVITE_SCOPE,key);
   if(receipt&&receipt.request_fingerprint!==fp)throw new GVError('GV_IDEMPOTENCY_REUSE_MISMATCH','Idempotency key was reused for different customer access.',409);
   if(receipt)throw new GVError('GV_CUSTOMER_ACCESS_LINK_ALREADY_ISSUED','This access-link request was already completed. Generate a fresh link if the original was not captured.',409);
+  if(env.ENVIRONMENT==='production'){
+    const readiness=await probeGmailOAuth(env);
+    if(!readiness.oauth_ready||!readiness.send_scope_confirmed)throw new GVError('GV_GMAIL_OAUTH_NOT_READY','Production Gmail credentials or sending scope could not be verified; no invitation was issued.',503,{status:readiness.status,provider_status:readiness.provider_status},true);
+  }
   const raw=randomToken('gva1_'),inviteHash=await hash(INVITE_SCOPE,raw),ts=now(),expires=isoAfter(INVITE_TTL_MS),activationUrl=customerUrl(env,raw);
   await env.DB.batch([
     env.DB.prepare(`UPDATE gv1_customer_login_invites SET revoked_at=? WHERE principal_id=? AND bmr_id=? AND consumed_at IS NULL AND revoked_at IS NULL`).bind(ts,queue.canonical.founder_id,queue.canonical.bmr_id),
@@ -204,7 +208,7 @@ export async function issueCustomerAccessInvite(env,ctx,identity,bmrId,key){
     env.DB.prepare(`INSERT INTO gv1_idempotency_keys(idempotency_id,scope,idempotency_key,request_fingerprint,response_status,response_entity_type,response_entity_id,created_at) VALUES(?,?,?,?,201,'customer_access_invite',?,?)`).bind(newId('idem'),INVITE_SCOPE,key,fp,inviteHash,ts),
     audit(env.DB,ctx,'business_physician','customer_access_invite',inviteHash,'issue',{principal_id:queue.canonical.founder_id,bmr_id:queue.canonical.bmr_id,source_entity_id:queue.source_entity_id,queue_reason:queue.reason,manual_repair:'NO'},'galvichart_update_available')
   ]);
-  const notification=env.ENVIRONMENT==='production'&&env.GMAIL_PRODUCTION_CREDENTIAL_ASSURANCE!=='confirmed'?{provider:'gmail',attempted:false,status:'credential_assurance_pending'}:await sendPatientAccessEmail(env,loginEmail,activationUrl);
+  const notification=await sendPatientAccessEmail(env,loginEmail,activationUrl);
   return {activation_url:activationUrl,expires_at:expires,login_email:loginEmail,email:loginEmail.replace(/^(.).+(@.*)$/,'$1***$2'),bmr_id:queue.canonical.bmr_id,queue_reason:queue.reason,notification,manual_repair:'NO'};
 }
 
