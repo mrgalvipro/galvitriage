@@ -1,6 +1,9 @@
 import productionWorker from './production-entry.js';
 import canonicalWorker from './day2.js';
 import clinicianWorker from './day8-entry.js';
+import customerWorker from './day7-customer-entry.js';
+import customerAccessPage from './production-customer-access-page.js';
+import { hash } from './day5-common.js';
 
 const text = (value) => String(value ?? '').trim();
 const enabled = (value) => text(value).toLowerCase() === 'true';
@@ -115,6 +118,35 @@ export default {
           'X-GalviVault-Production-Integration': 'day9-production-v1'
         }
       : {};
+
+    if (bridgeEnabled && url.pathname === '/access' && ['GET','HEAD'].includes(request.method)) {
+      return new Response(request.method === 'HEAD' ? null : customerAccessPage, {headers:{
+        'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+        'X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow',
+        'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        ...runtimeHeaders
+      }});
+    }
+    if (bridgeEnabled && url.pathname === '/access/chart' && request.method === 'POST') {
+      const origin=request.headers.get('Origin');
+      if(origin && origin!==url.origin) return safeJson({success:false},403,runtimeHeaders);
+      const token=request.headers.get('X-Galvi-Customer-Access')||'';
+      if(!/^gvs1_[a-f0-9]{64}$/.test(token)) return safeJson({success:false,error:{code:'GV_AUTH_REQUIRED',message:'Sign in again.'}},401,runtimeHeaders);
+      const key=await hash('day7:customer-access:session',token);
+      const session=await env.DB.prepare("SELECT s.principal_id,s.bmr_id,s.legacy_session_id FROM gv1_customer_login_sessions s JOIN gv1_customer_accounts a ON a.account_id=s.account_id AND a.principal_id=s.principal_id WHERE s.session_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'").bind(key,new Date().toISOString()).first();
+      if(!session) return safeJson({success:false,error:{code:'GV_AUTH_REQUIRED',message:'Sign in again.'}},401,runtimeHeaders);
+      const req=new Request(url.origin+'/api/v1/day4/chart',{method:'POST',headers:{'Content-Type':'application/json','X-Galvi-Day3-Session':session.legacy_session_id},body:'{}'});
+      const response=await customerWorker.fetch(req,{...env,ALLOWED_ORIGIN:url.origin,ALLOWED_ORIGINS:url.origin},ctx);
+      const payload=await response.json();
+      if(!response.ok||payload?.data?.activated!==true||payload?.data?.principal_id!==session.principal_id||payload?.data?.bmr_id!==session.bmr_id) return safeJson({success:false,error:{code:'GV_AUTH_FORBIDDEN',message:'Record unavailable.'}},403,runtimeHeaders);
+      return safeJson(payload,200,runtimeHeaders);
+    }
+    if (bridgeEnabled && ['/api/v1/day7/customer-access/login','/api/v1/day7/customer-access/activate','/api/v1/day7/customer-access/readiness'].includes(url.pathname)) {
+      const origin=request.headers.get('Origin');
+      if(origin && origin!==url.origin) return safeJson({success:false,error:{code:'GV_CORS_DENIED',message:'Origin denied.'}},403,runtimeHeaders);
+      const scopedEnv={...env,ALLOWED_ORIGIN:url.origin,ALLOWED_ORIGINS:url.origin};
+      return withHeaders(await customerWorker.fetch(request,scopedEnv,ctx),runtimeHeaders);
+    }
 
     if (url.pathname === '/ready' && bridgeEnabled) {
       let ready = false;

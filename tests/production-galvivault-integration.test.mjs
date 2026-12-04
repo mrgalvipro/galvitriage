@@ -82,3 +82,16 @@ test('GalviCare LIVE payment and customer frontend baseline remains untouched', 
   assert.ok(!html.includes('buy.stripe.com/test_'));
   assert.match(productionEntry, /HUBSPOT_ENABLED: 'true'/);
 });
+
+test('Production direct chart access uses a same-origin credential and rejects unauthenticated chart access', async()=>{
+  const {default:worker}=await import('../worker/production-galvivault-integration.js');
+  const env={ENVIRONMENT:'production',APP_ENV:'production',GALVIVAULT_DAY9_CONTINUITY_BRIDGE:'true',FIXTURE_MODE:'false'};
+  const base='https://galvicare-0-5-production.mrgalvipro.workers.dev';
+  const page=await worker.fetch(new Request(base+'/access'),env,{});
+  assert.equal(page.status,200);
+  assert.match(await page.text(),/Secure GalviChart access/);
+  const denied=await worker.fetch(new Request(base+'/access/chart',{method:'POST'}),env,{});
+  assert.equal(denied.status,401);
+  const cross=await worker.fetch(new Request(base+'/api/v1/day7/customer-access/login',{method:'POST',headers:{Origin:'https://example.test'}}),env,{});
+  assert.equal(cross.status,403);
+});
