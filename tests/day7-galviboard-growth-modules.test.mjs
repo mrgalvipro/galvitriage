@@ -15,7 +15,7 @@ test('growth cards show only approved aggregates and label cached or absent evid
     ga4: { state: 'available', metrics: { sessions: 0, total_users: 5, ignored: 'private' } },
     search_console: { state: 'not_configured', metrics: { clicks: 99 } },
     hubspot: { state: 'available', metrics: { new_contacts_7d: 8 } },
-    clarity: { state: 'stale', as_of: '2026-09-19T10:00:00Z', metrics: { rage_clicks: { totalCount: 3, website: 'private' } } }
+    clarity: { state: 'stale', as_of: '2026-09-19T10:00:00Z', metrics: { rage_clicks: { sessionsCount: 3, totalCount: 9, website: 'private' } } }
   });
   const acquisition = nodes['#edAcquisitionMetrics'];
   const friction = nodes['#edFrictionMetrics'];
@@ -24,9 +24,9 @@ test('growth cards show only approved aggregates and label cached or absent evid
   assert.match(acquisition.innerHTML, /last 7 days<\/strong><span>8/);
   assert.match(acquisition.innerHTML, /Linked cohort evidence pending/);
   assert.match(friction.innerHTML, /stale.*2026-09-19/);
-  assert.match(friction.innerHTML, /Rage clicks<\/strong><span>3/);
+  assert.match(friction.innerHTML, /Sessions with rage clicks<\/strong><span>3/);
   assert.doesNotMatch(acquisition.innerHTML + friction.innerHTML, /private|99/);
   context.renderGrowth();
   assert.match(acquisition.innerHTML, /GA4 sessions<\/strong><span>Unavailable/);
-  assert.match(friction.innerHTML, /Rage clicks<\/strong><span>Unavailable/);
+  assert.match(friction.innerHTML, /Sessions with rage clicks<\/strong><span>Unavailable/);
 });
