@@ -135,6 +135,12 @@ jobs:
           echo 'Gmail credential rotation is managed directly in Cloudflare.'
           echo 'CI must not restore older GitHub Actions credentials.'
 
+      - name: Verify Clarity aggregation and initialize QA cache only
+        run: |
+          set -euo pipefail
+          node --test tests/galvianalytics-clarity.test.mjs
+          jq -e '.name=="galvivault-day8-qa" and .vars.ENVIRONMENT=="qa" and .d1_databases[0].database_name=="galvivault-0-5-qa"' wrangler.day8.json
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day8.json --file migrations/day1/0901_galvianalytics_clarity_cache.sql
       - name: Deploy exact Day 8 Worker + clinician assets
         id: deploy
         shell: bash
