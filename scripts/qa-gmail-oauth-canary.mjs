@@ -29,7 +29,7 @@ try {
   const response=await request('/api/v1/day7/clinician/gmail-oauth-readiness',{headers:{Cookie:cookie}});
   if(!response.ok)throw Error('Authenticated QA Gmail probe failed: HTTP '+response.status);
   const data=(await response.json()).data;
-  const result={configured:data?.configured===true,oauth_ready:data?.oauth_ready===true,send_scope_confirmed:data?.send_scope_confirmed===true,status:data?.status,email_sent:false};
+  const result={configured:data?.configured===true,oauth_ready:data?.oauth_ready===true,send_scope_confirmed:data?.send_scope_confirmed===true,status:data?.status,provider_status:data?.provider_status,provider_error:data?.provider_error,email_sent:false};
   console.log(JSON.stringify(result));
   if(!result.configured||!result.oauth_ready||!result.send_scope_confirmed)throw Error('Gmail OAuth or Gmail sending scope not verified');
 }finally{

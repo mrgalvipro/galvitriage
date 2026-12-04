@@ -16,7 +16,12 @@ export async function probeGmailOAuth(env) {
       client_id:clean(env.GMAIL_OAUTH_CLIENT_ID),client_secret:clean(env.GMAIL_OAUTH_CLIENT_SECRET),
       refresh_token:clean(env.GMAIL_OAUTH_REFRESH_TOKEN),grant_type:'refresh_token'
     })});
-    if(!response.ok)return {...base,status:'oauth_rejected',provider_status:response.status};
+    if(!response.ok){
+      const allowedErrors=new Set(['invalid_grant','invalid_client','unauthorized_client','invalid_scope','invalid_request','unsupported_grant_type','access_denied','temporarily_unavailable']);
+      let category='unknown';
+      try {const body=await response.json(); if(allowedErrors.has(body?.error))category=body.error;}catch{}
+      return {...base,status:'oauth_rejected',provider_status:response.status,provider_error:category};
+    }
     const token=await response.json();
     if(typeof token?.access_token!=='string'||!token.access_token)return {...base,status:'oauth_unconfirmed'};
     const allowed=new Set(['https://www.googleapis.com/auth/gmail.send','https://www.googleapis.com/auth/gmail.compose','https://www.googleapis.com/auth/gmail.modify','https://mail.google.com/']);
