@@ -1,0 +1,25 @@
+name: GalviBoard QA invitation isolation and exposure remediation
+on:
+  push:
+    branches: [qa-revamped-galvicare-0-5]
+    paths: [.github/workflows/galviboard-qa-invitation-isolation.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'mrgalvipro/galvitriage' && github.ref == 'refs/heads/qa-revamped-galvicare-0-5'
+    runs-on: ubuntu-latest
+    environment: qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit and revoke disclosed synthetic QA invitation only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          jq -e '.name == "galvivault-day8-qa" and .vars.ENVIRONMENT == "qa" and ([.d1_databases[]|select(.binding=="DB")|.database_name]==["galvivault-0-5-qa"])' wrangler.day8.json >/dev/null
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day8.json --json --command "SELECT COUNT(*) AS invitations, SUM(CASE WHEN consumed_at IS NOT NULL THEN 1 ELSE 0 END) AS consumed FROM gv1_customer_login_invites WHERE bmr_id='bmr_qa_delivery_20261204' AND client_request_id='qa_delivery_20261204'; SELECT COUNT(*) AS verified_sessions FROM gv1_customer_login_sessions WHERE bmr_id='bmr_qa_delivery_20261204' AND principal_id='fnd_qa_delivery_20261204'; SELECT COUNT(*) AS chart_artifacts FROM gv1_day3_governed_artifacts WHERE bmr_id='bmr_qa_delivery_20261204' AND product='GalviShot' AND customer_projection=1; UPDATE gv1_customer_login_invites SET revoked_at= strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE bmr_id='bmr_qa_delivery_20261204' AND principal_id='fnd_qa_delivery_20261204' AND client_request_id='qa_delivery_20261204' AND revoked_at IS NULL; SELECT COUNT(*) AS revoked_invites FROM gv1_customer_login_invites WHERE bmr_id='bmr_qa_delivery_20261204' AND client_request_id='qa_delivery_20261204' AND revoked_at IS NOT NULL;" | jq 'map(.results)'

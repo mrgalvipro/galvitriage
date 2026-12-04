@@ -199,3 +199,16 @@ test('Gmail OAuth readiness confirms scope without email or secret disclosure',a
   assert.doesNotMatch(JSON.stringify(result),/never-print|secret|refresh/);
   assert.match(read('worker/day8-day7-entry.js'),/requireClinicianIdentity\(request,env\);[\s\S]*?path===emailReadyPath/);
 });
+
+test('email invitation has precedence over legacy restoration and a dedicated fail-closed page',()=>{
+  const ui=read('qa-frontend-worker.js'),root=read('index.html'),chart=read('day4-galvichart-browser.js');
+  assert.ok(ui.includes("location.replace('/access#galviaccess='"));
+  assert.ok(ui.includes("url.pathname === '/access' ? ACCESS_HTML"));
+  assert.ok(root.includes("if(window.__galviInviteNavigation||new URLSearchParams(location.hash.slice(1)).has('galviaccess'))return true"));
+  assert.ok(chart.includes("if(window.__galviInviteNavigation||new URLSearchParams(location.hash.slice(1)).has('galviaccess'))return"));
+  const page=ui.slice(ui.indexOf('const ACCESS_HTML'),ui.indexOf('const SECURITY_HEADERS'));
+  assert.doesNotMatch(page,/localStorage|sessionStorage|galvireturn/);
+  assert.match(page,/d\.principal_id!==a\.principal_id\|\|d\.bmr_id!==a\.bmr_id/);
+  assert.match(page,/d\?\.activated!==true/);
+  assert.match(page,/history\.replaceState/);
+});

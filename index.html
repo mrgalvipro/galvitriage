@@ -870,6 +870,7 @@ async function renderGalviScoreAfterPayment(sessionId){
   }
 }
 async function routeGalviCareOnLoad(){
+  if(window.__galviInviteNavigation||new URLSearchParams(location.hash.slice(1)).has('galviaccess'))return true;
   const params=getUrlParams();
   const product=(params.get('product')||'').toLowerCase();
   const paid=params.get('paid')||'';
