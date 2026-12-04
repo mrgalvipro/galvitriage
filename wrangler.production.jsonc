@@ -1,25 +1,24 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "galvicare-0-5-production",
-  "main": "worker/production-entry.js",
+  "main": "worker/production-galvivault-integration.js",
   "compatibility_date": "2026-07-23",
   "keep_vars": true,
-  "assets": {
-    "directory": "./clinician-portal",
-    "binding": "ASSETS",
-    "run_worker_first": true
-  },
   "preview_urls": false,
-
+  "assets": {"directory":"./clinician-portal","binding":"ASSETS","run_worker_first":true},
   "vars": {
     "ENVIRONMENT": "production",
     "APP_ENV": "production",
     "RELEASE_BRANCH": "main",
     "GALVIVAULT_NAME": "galvivault-0-5-production",
+    "GALVIVAULT_DAY9_CONTINUITY_BRIDGE": "true",
+    "FIXTURE_MODE": "false",
+    "API_VERSION": "v1",
+    "MIN_SCHEMA_VERSION": "0006",
     "ALLOWED_ORIGIN": "https://www.galvipro.com",
+    "ALLOWED_ORIGINS": "https://www.galvipro.com,https://galvipro.com,https://mrgalvipro.github.io",
     "HUBSPOT_ENABLED": "true"
   },
-
   "d1_databases": [
     {
       "binding": "DB",
