@@ -194,6 +194,10 @@ jobs:
             ! grep -Eqi 'bmr_id|founder_id|venture_id' "/tmp/day8-$route.json"
           done
 
+      - name: Verify live Gmail OAuth and send scope without sending mail
+        shell: bash
+        run: node scripts/qa-gmail-oauth-canary.mjs
+
       - name: E2E-18 final read-only D1 assertion catalog
         id: d1final
         shell: bash

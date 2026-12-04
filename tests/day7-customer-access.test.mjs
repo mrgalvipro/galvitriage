@@ -188,3 +188,14 @@ test('Gmail OAuth rejection fails safely without attempting mail or leaking cred
   assert.equal(fetch.mock.callCount(),1);
   assert.doesNotMatch(JSON.stringify(result),/private/);
 });
+
+test('Gmail OAuth readiness confirms scope without email or secret disclosure',async t=>{
+  const {probeGmailOAuth}=await import('../worker/domain/gmail-patient-notification.js');
+  const env={ENVIRONMENT:'qa',GMAIL_OAUTH_CLIENT_ID:'client',GMAIL_OAUTH_CLIENT_SECRET:'secret',GMAIL_OAUTH_REFRESH_TOKEN:'refresh'};
+  const fetch=t.mock.method(globalThis,'fetch',async()=>Response.json({access_token:'never-print-token',scope:'https://www.googleapis.com/auth/gmail.send'}));
+  const result=await probeGmailOAuth(env);
+  assert.deepEqual(result,{provider:'gmail',configured:true,oauth_ready:true,send_scope_confirmed:true,status:'oauth_accepted',provider_status:200});
+  assert.equal(fetch.mock.callCount(),1);
+  assert.doesNotMatch(JSON.stringify(result),/never-print|secret|refresh/);
+  assert.match(read('worker/day8-day7-entry.js'),/requireClinicianIdentity\(request,env\);[\s\S]*?path===emailReadyPath/);
+});

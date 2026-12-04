@@ -7,6 +7,23 @@ export function gmailConfigured(env) {
   return ['qa','production'].includes(env.ENVIRONMENT) &&
     ['GMAIL_OAUTH_CLIENT_ID','GMAIL_OAUTH_CLIENT_SECRET','GMAIL_OAUTH_REFRESH_TOKEN'].every(key => Boolean(clean(env[key])));
 }
+// No send, no patient data, and no token or provider response is ever returned.
+export async function probeGmailOAuth(env) {
+  const base={provider:'gmail',configured:gmailConfigured(env),oauth_ready:false,send_scope_confirmed:false};
+  if(!base.configured)return {...base,status:'not_configured'};
+  try {
+    const response=await fetch(TOKEN_URL,{method:'POST',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({
+      client_id:clean(env.GMAIL_OAUTH_CLIENT_ID),client_secret:clean(env.GMAIL_OAUTH_CLIENT_SECRET),
+      refresh_token:clean(env.GMAIL_OAUTH_REFRESH_TOKEN),grant_type:'refresh_token'
+    })});
+    if(!response.ok)return {...base,status:'oauth_rejected',provider_status:response.status};
+    const token=await response.json();
+    if(typeof token?.access_token!=='string'||!token.access_token)return {...base,status:'oauth_unconfirmed'};
+    const allowed=new Set(['https://www.googleapis.com/auth/gmail.send','https://www.googleapis.com/auth/gmail.compose','https://www.googleapis.com/auth/gmail.modify','https://mail.google.com/']);
+    const scope=clean(token.scope).split(/\s+/);
+    return {...base,oauth_ready:true,send_scope_confirmed:scope.some(value=>allowed.has(value)),status:'oauth_accepted',provider_status:response.status};
+  }catch{return {...base,status:'oauth_unavailable'};}
+}
 function encodeRaw(message) {
   const bytes = new TextEncoder().encode(message);
   return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join('')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
