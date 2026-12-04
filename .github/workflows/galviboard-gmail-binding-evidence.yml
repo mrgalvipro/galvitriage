@@ -1,0 +1,42 @@
+name: GalviBoard Gmail binding evidence (read-only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa-revamped-galvicare-0-5]
+    paths: [.github/workflows/galviboard-gmail-binding-evidence.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.repository == 'mrgalvipro/galvitriage' && github.ref == 'refs/heads/qa-revamped-galvicare-0-5'
+    strategy:
+      matrix:
+        include:
+          - environment: qa
+            worker: galvivault-day8-qa
+          - environment: production
+            worker: galvicare-0-5-production
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.environment }}
+    timeout-minutes: 5
+    steps:
+      - name: Verify Gmail credential binding names and types without reading values
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKER: ${{ matrix.worker }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          curl -fsS --max-time 20 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER/settings" |
+            jq -e --arg worker "$WORKER" '
+              select(.success == true) |
+              (.result.bindings // []) as $b |
+              {worker:$worker, bindings: [
+                {name:"GMAIL_OAUTH_CLIENT_ID",present:any($b[]; .name=="GMAIL_OAUTH_CLIENT_ID" and (.type=="plain_text" or .type=="secret_text"))},
+                {name:"GMAIL_OAUTH_CLIENT_SECRET",present:any($b[]; .name=="GMAIL_OAUTH_CLIENT_SECRET" and .type=="secret_text")},
+                {name:"GMAIL_OAUTH_REFRESH_TOKEN",present:any($b[]; .name=="GMAIL_OAUTH_REFRESH_TOKEN" and .type=="secret_text")}
+              ]} | . + {all_configured:all(.bindings[];.present)} | if .all_configured then . else . , error("Gmail bindings incomplete") end'
