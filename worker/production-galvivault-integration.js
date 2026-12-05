@@ -121,6 +121,9 @@ export default {
         }
       : {};
 
+    if (bridgeEnabled && url.pathname === '/galvicare' && ['GET','HEAD'].includes(request.method) && env.ASSETS) {
+      return withHeaders(await env.ASSETS.fetch(request),runtimeHeaders);
+    }
     if (bridgeEnabled && (url.pathname === '/access/canary' || url.pathname.startsWith('/access/canary/'))) return productionEmailCanary(request,env);
     if (bridgeEnabled && url.pathname === '/access' && ['GET','HEAD'].includes(request.method)) {
       return new Response(request.method === 'HEAD' ? null : customerAccessPage, {headers:{

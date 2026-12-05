@@ -36,6 +36,7 @@ jobs:
           node --test tests/galvianalytics-clarity.test.mjs tests/day7-galviboard-executive-queue.test.mjs tests/day7-galviboard-growth-modules.test.mjs
           node --check clinician-portal/day7-galviboard.js
           npm run day7b:build-production-frontend
+          cp index.production.html clinician-portal/galvicare.html
           node --input-type=module -e "import { readFileSync } from 'node:fs'; import { assertTagFreeCare } from './scripts/assert-tag-free-care.mjs'; assertTagFreeCare(readFileSync('index.html', 'utf8'));"
       - name: Restore GalviBoard commercial delivery evidence schema
         run: |
@@ -94,6 +95,8 @@ jobs:
             grep -Fq "CONTROLLED PRODUCTION TEST ONLY" /tmp/canary
             curl -fsS "$base/access?forgot=1" -o /tmp/recovery
             grep -Fq 'Forgot password?' /tmp/recovery
+            curl -fsS "$base/galvicare" -o /tmp/intake
+            grep -Fq 'Email me a setup link' /tmp/intake
             test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data '{}' "$base/api/v1/day7/customer-access/forgot-password")" = 202
             test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data '{}' "$base/api/v1/day7/customer-access/account-setup")" = 202
             test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/canary/issue")" = 401
