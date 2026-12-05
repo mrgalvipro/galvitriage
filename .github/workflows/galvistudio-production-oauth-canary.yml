@@ -91,6 +91,20 @@ jobs:
               FROM paid LEFT JOIN links ON links.legacy_session=paid.session_id`);
             console.log(JSON.stringify({production_checkout_evidence:paymentAudit.results[0]}));
             const bmr='bmr_de871f83a1c6457dab2010c73b2d4a85';
+            const [recovery]=sql(`WITH subject AS (
+              SELECT f.founder_id,lower(f.email) AS email FROM gv1_business_medical_records b
+              JOIN gv1_founder_venture_roles r ON r.venture_id=b.venture_id AND r.is_primary=1 AND r.status='active'
+              JOIN gv1_founders f ON f.founder_id=r.founder_id WHERE b.bmr_id=${q(bmr)}
+            ), sessions AS (
+              SELECT legacy_session FROM (${operatingSessionLineage}) WHERE bmr_id=${q(bmr)}
+            )
+            SELECT
+              (SELECT count(*) FROM subject) AS canonical_identity,
+              (SELECT count(*) FROM subject s JOIN gv1_customer_accounts a ON a.principal_id=s.founder_id AND a.email_normalized=s.email AND a.status<>'disabled') AS operating_login_accounts,
+              (SELECT count(*) FROM gv1_assessment_sessions WHERE bmr_id=${q(bmr)} AND source='galvicare' AND client_session_key LIKE 'galvicare:%') AS intake_bindings,
+              (SELECT count(*) FROM payments WHERE session_id IN sessions AND product='GalviShot' AND payment_status='paid' AND stripe_session_id GLOB 'cs_live_*') AS verified_live_galvishot,
+              (SELECT count(*) FROM gv1_treatment_plans WHERE bmr_id=${q(bmr)} AND status='active') AS active_plan`);
+            console.log(JSON.stringify({test22_recovery_evidence:recovery.results[0]}));
             const [schema]=sql("SELECT name FROM sqlite_schema WHERE type='table' AND (name LIKE 'gv1_day%' OR name LIKE 'gv1_care%' OR name LIKE 'gv1_%finding%' OR name LIKE 'gv1_%plan%' OR name LIKE 'gv1_%observation%') ORDER BY name");
             console.log(JSON.stringify({chart_schema:schema.results.map(row=>row.name)}));
             const chart=await fetch(base+'/api/v1/operator/business-medical-records/'+bmr+'/chart',{headers:{Cookie:cookie},redirect:'error'});
