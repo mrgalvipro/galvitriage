@@ -149,8 +149,11 @@ export default {
     }
     if (bridgeEnabled && ['/api/v1/day7/customer-access/login','/api/v1/day7/customer-access/activate','/api/v1/day7/customer-access/readiness','/api/v1/day7/customer-access/forgot-password','/api/v1/day7/customer-access/account-setup'].includes(url.pathname)) {
       const origin=request.headers.get('Origin');
-      if(origin && origin!==url.origin) return safeJson({success:false,error:{code:'GV_CORS_DENIED',message:'Origin denied.'}},403,runtimeHeaders);
-      const scopedEnv={...env,ALLOWED_ORIGIN:url.origin,ALLOWED_ORIGINS:url.origin};
+      const setupOrigin=url.pathname.endsWith('/account-setup') &&
+        ['https://www.galvipro.com','https://galvipro.com','https://mrgalvipro.github.io'].includes(origin);
+      if(origin && origin!==url.origin && !setupOrigin) return safeJson({success:false,error:{code:'GV_CORS_DENIED',message:'Origin denied.'}},403,runtimeHeaders);
+      const allowedOrigin=setupOrigin?origin:url.origin;
+      const scopedEnv={...env,ALLOWED_ORIGIN:allowedOrigin,ALLOWED_ORIGINS:allowedOrigin};
       return withHeaders(await customerWorker.fetch(request,scopedEnv,ctx),runtimeHeaders);
     }
 
