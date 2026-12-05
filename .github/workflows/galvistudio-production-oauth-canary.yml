@@ -37,6 +37,7 @@ jobs:
           function sql(statement){const r=spawnSync('npx',['--yes','wrangler@4.120.0','d1','execute','DB','--remote','--config','wrangler.production-galvivault.jsonc','--command',statement,'--json'],{encoding:'utf8'});if(r.status!==0)throw Error('Bounded canary database operation failed');return JSON.parse(r.stdout);}
           const keys=await webcrypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
           let cookie='';
+          const grant='release_operating_'+suffix;
           try{
             sql('INSERT INTO gv8_operator_invitations(invitation_hash,operator_id,email_normalized,display_name,role,expires_at,used_at,created_at,created_by) VALUES('+[hash,id,email,'Production OAuth readiness canary','business_physician',expiry].map(q).join(',')+',NULL,'+q(ts)+',\'production_release_canary\')');
             const enrolled=await fetch(base+'/api/v1/operator/auth/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,enrollment_token:invite,credential_id:cred,public_jwk:await webcrypto.subtle.exportKey('jwk',keys.publicKey)}),redirect:'error'});
@@ -95,12 +96,25 @@ jobs:
             const chart=await fetch(base+'/api/v1/operator/business-medical-records/'+bmr+'/chart',{headers:{Cookie:cookie},redirect:'error'});
             const chartPayload=await chart.json();
             console.log(JSON.stringify({existing_operating_chart_http:chart.status,code:chartPayload.error?.code||null,same_record:chartPayload.data?.identity?.bmr?.bmr_id===bmr}));
+            if(!chart.ok||chartPayload.data?.identity?.bmr?.bmr_id!==bmr)throw Error('Test22 chart is not readable');
+            console.log(JSON.stringify({unavailable_chart_sections:chartPayload.data.unavailable_sections||[]}));
+            const [grantWrite]=sql(`INSERT INTO gv8_customer_360_grants
+              (grant_id,operator_id,journey_path,record_id,grant_kind,granted_by,granted_at,expires_at)
+              SELECT ${q(grant)},${q(id)},'operating',b.bmr_id,'case_assignment','production_release_canary',${q(ts)},${q(expiry)}
+              FROM gv1_business_medical_records b JOIN gv1_ventures v ON v.venture_id=b.venture_id
+              WHERE b.bmr_id=${q(bmr)} AND lower(v.venture_name)='galvitest2'`);
+            if(Number(grantWrite.meta?.changes)!==1)throw Error('Expected one short-lived grant for the known Test22 fixture');
+            const assigned=await fetch(base+boardPath+'/customer-360/operating/'+bmr,{headers:{Cookie:cookie},redirect:'error'});
+            const assignedProof=await assigned.json();
+            if(!assigned.ok||assignedProof.success!==true)throw Error('Assigned Test22 Customer Intelligence 360 HTTP '+assigned.status);
+            console.log(JSON.stringify({assigned_operating_customer_360:true,email_sent:false,payment_created:false}));
             const denied=await fetch(base+boardPath+'/customer-360/operating/bmr_'+suffix,{headers:{Cookie:cookie},redirect:'error'});
             if(denied.status!==404)throw Error('Unassigned Customer Intelligence 360 HTTP '+denied.status);
             console.log('Customer Intelligence 360 withheld an unassigned record from the release operator.');
           }finally{
             if(cookie)try{await fetch(base+'/api/v1/operator/auth/logout',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},body:'{}'});}catch{}
             const end=q(new Date().toISOString());
+            sql('UPDATE gv8_customer_360_grants SET revoked_at='+end+' WHERE grant_id='+q(grant)+' AND operator_id='+q(id)+' AND revoked_at IS NULL');
             sql('UPDATE gv8_operator_sessions SET revoked_at='+end+' WHERE operator_id='+q(id)+' AND credential_id='+q(cred)+' AND revoked_at IS NULL; UPDATE gv8_operator_credentials SET status=\'disabled\',updated_at='+end+' WHERE operator_id='+q(id)+' AND credential_id='+q(cred)+'; UPDATE gv8_operator_invitations SET expires_at='+end+' WHERE invitation_hash='+q(hash)+' AND operator_id='+q(id));
             console.log('Temporary release operator revoked; no customer or commercial records changed.');
           }
