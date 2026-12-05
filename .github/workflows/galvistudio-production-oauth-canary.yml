@@ -63,6 +63,17 @@ jobs:
             console.log(JSON.stringify({visitor_attribution:acquisition}));
             const intake=await fetch(base+'/galvicare',{redirect:'error'});
             if(!intake.ok||!(await intake.text()).includes('Email me a setup link'))throw Error('Production intake lacks first-time setup prompt');
+            const withoutRecipient={method:'POST',headers:{'Content-Type':'application/json'},body:'{}',redirect:'error'};
+            for(const action of ['account-setup','forgot-password']){
+              const request=await fetch(base+'/api/v1/day7/customer-access/'+action,withoutRecipient);
+              const proof=await request.json();
+              if(request.status!==202||proof.success!==true||typeof proof.data?.message!=='string')
+                throw Error('Production '+action+' did not accept the no-recipient smoke check');
+              console.log(JSON.stringify({customer_access_action:action,accepted:true,email_sent:false}));
+            }
+            const invalidVisit=await fetch(base+'/api',{...withoutRecipient,body:JSON.stringify({action:'record_attribution_visit'})});
+            if(invalidVisit.status!==422)throw Error('Production attribution must reject an invalid visit');
+            console.log('Invalid visitor input rejected without adding a production visitor.');
             const metrics=data.external_executive_metrics||{};
             console.log(JSON.stringify({analytics_source_status:Object.fromEntries(
               ['ga4','search_console','hubspot','clarity'].map(key=>[key,metrics[key]?.status||metrics[key]?.state||'missing'])),
