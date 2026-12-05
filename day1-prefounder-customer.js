@@ -89,12 +89,20 @@ function mountFounderReturn(inputForm) {
   const panel = document.createElement('details');
   panel.id = 'founder-return-access';
   panel.className = 'inclusions';
-  panel.innerHTML = '<summary>Returning Patient? Sign in to your Founder record</summary>'
+  panel.innerHTML = '<summary>Returning Pre-Founder? Sign in to your Founder record</summary>'
     + '<form><label>Email <input name="email" type="email" autocomplete="username" required></label>'
     + '<label>Password <input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>'
     + '<button type="submit">Sign in and view GalviChart</button><p role="status"></p></form>'
-    + '<p>Forgot your password? Open your original signed-in Founder tab and choose Refresh Return Password.</p>';
-  inputForm.before(panel);
+    + '<details><summary>Forgot your Pre-Founder password?</summary>'
+    + '<p>For Founder return access, open your original signed-in Founder tab and choose Refresh Return Password.</p>'
+    + '<p>For help restoring your Pre-Founder record, <a href="mailto:galvipro@gmail.com?subject=GalviChart%20access%20help">contact GalviCare support</a>. Do not send your password.</p></details>';
+  const operating = document.createElement('section');
+  operating.className = 'inclusions';
+  operating.setAttribute('aria-label','Returning operating-business account');
+  operating.innerHTML = '<strong>Returning operating-business customer?</strong>'
+    + '<p><a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access" target="_blank" rel="noopener noreferrer">Sign in to GalviChart</a>'
+    + ' · <a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access?forgot=1" target="_blank" rel="noopener noreferrer">Forgot password?</a></p>';
+  inputForm.before(operating,panel);
   const form = panel.querySelector('form');
   const button = form.querySelector('button');
   const message = form.querySelector('[role="status"]');
