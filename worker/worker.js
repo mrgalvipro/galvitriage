@@ -275,11 +275,28 @@ async function resolveOrCreateFounder(db, payload, sessionId, ts = nowIso()) {
   }
 }
 
+async function attributionVisitorHash(value) {
+  if (typeof value !== 'string' || !/^[a-f0-9]{32}$/.test(value)) return null;
+  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode('galvicare-visitor:'+value));
+  return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+
+async function recordAttributionVisit(db, visitorHash, ts) {
+  await dbRun(db,`INSERT OR IGNORE INTO gv_analytics_visitors(visitor_hash,first_seen_at) VALUES(?,?)`,visitorHash,ts);
+}
+
 async function persistTriage(db, payload) {
   const sid = await upsertSession(db, payload, 'GalviTriage Submitted');
   const ts = nowIso();
   const founderId = await resolveOrCreateFounder(db, payload, sid, ts);
   const ventureId = `venture_${sid}`;
+  const visitorHash=await attributionVisitorHash(safe(payload,'session.attribution_visitor'));
+  if(visitorHash){
+    try{
+      await recordAttributionVisit(db,visitorHash,ts);
+      await dbRun(db,`INSERT OR IGNORE INTO gv_analytics_journeys(session_id,visitor_hash) VALUES(?,?)`,sid,visitorHash);
+    }catch{console.warn('GalviAnalytics journey attribution unavailable');}
+  }
 
   await dbRun(
     db,
@@ -2282,6 +2299,12 @@ export default {
        * Pathname is authoritative for Day 2 coexistence:
        * /api is the D1-backed action router; root POST remains legacy.
        */
+      if (pathname === '/api' && action === 'record_attribution_visit') {
+        const visitorHash=await attributionVisitorHash(payload.attribution_visitor);
+        if(!visitorHash)return jsonResponse({success:false},422,env);
+        await recordAttributionVisit(requireDb(env),visitorHash,nowIso());
+        return jsonResponse({success:true},200,env);
+      }
       if (pathname === '/api' && DAY1_ACTIONS.has(action)) {
         return await handleDay1Action(env, payload, action);
       }

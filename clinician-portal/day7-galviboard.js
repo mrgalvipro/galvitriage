@@ -215,11 +215,12 @@ function renderCommandMetrics(data) {
   const target = $('#edCommandMetrics');
   if (!target) return;
   const metrics = data?.four_pillars?.business_development?.metrics || {};
+  const acquisition = data?.analytics_phase_a?.visitor_attribution;
   const tiles = [
-    ['Website visitors', 'Deferred'], ['High-intent Searchers', 'Deferred'],
+    ['GalviCare browser visitors (30 days)', acquisition?.state==='available'?fmt(acquisition.visitors):'Unavailable'], ['High-intent Searchers', 'Deferred'],
     ['Qualified leads', 'Evidence pending'], ['Verified treatment orders', fmt(metrics.paid_orders)],
     ['Verified treatment revenue', money(metrics.verified_revenue_cents)],
-    ['Visitor-to-paid conversion', 'Deferred']
+    ['GalviCare visitor-to-paid conversion', acquisition?.conversion_pct == null?'Evidence pending':fmt(acquisition.conversion_pct)+'%']
   ];
   target.innerHTML = tiles.map(([label, value]) =>
     `<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');

@@ -52,6 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day1/0901_galvianalytics_clarity_cache.sql
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day1/0902_galvianalytics_visitor_attribution.sql
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day8/0008_customer_360_grants.sql
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day8/0009_prefounder_confirmed_treatment_start.sql
           curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/galvicare-0-5-production/settings" | jq -e 'if .success then [.result.bindings[]?.name] as $names | ["GALVIANALYTICS_GOOGLE_CLIENT_ID","GALVIANALYTICS_GOOGLE_CLIENT_SECRET","GALVIANALYTICS_GOOGLE_REFRESH_TOKEN","GALVIANALYTICS_GOOGLE_ACCESS_TOKEN","GALVIANALYTICS_GA4_PROPERTY_ID","GALVIANALYTICS_SEARCH_CONSOLE_SITE","GALVIANALYTICS_CLARITY_API_TOKEN","HUBSPOT_PRIVATE_APP_TOKEN"] | map(. as $n | {binding:$n,present:($names|index($n)!=null)}) else error("Could not inspect binding presence") end'

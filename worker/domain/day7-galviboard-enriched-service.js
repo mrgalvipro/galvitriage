@@ -1,3 +1,4 @@
+import { visitorAttribution } from './galvianalytics-visitor-attribution.js';
 import { externalExecutiveMetrics } from './galvianalytics-external.js';
 import { buildGalviBoard as buildBaseGalviBoard } from './day7-galviboard-service.js';
 
@@ -163,7 +164,7 @@ export async function buildGalviBoard(env,ctx,identity){
     source_of_truth:'galvivault_d1',environment:ctx.environment,as_of:new Date().toISOString()
   };
   base.clinic_metrics=clinic;
-  base.analytics_phase_a={commercial_conversion:conversion};
+  base.analytics_phase_a={commercial_conversion:conversion,visitor_attribution:await visitorAttribution(db,ctx.environment,base.as_of)};
   base.external_executive_metrics=await externalExecutiveMetrics(env);
   if(base.four_pillars?.founder_development?.metrics){
     base.four_pillars.founder_development.metrics.active_prefounder_contexts=contextRows;
