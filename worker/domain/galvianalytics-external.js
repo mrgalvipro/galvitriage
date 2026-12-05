@@ -105,7 +105,14 @@ export async function externalExecutiveMetrics(env,now=new Date()){
     : null;
   const [ga4,search_console,hubspot,clarity]=await Promise.all([
     source(ga4Configured,async()=>{
-      const p=await request('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',await googleToken,{dateRanges:[{startDate:date(7),endDate:date(1)}],metrics:[{name:'sessions'},{name:'totalUsers'},{name:'engagedSessions'}]});
+      const report = {
+        dateRanges: [{startDate:date(7),endDate:date(1)}],
+        metrics: [{name:'sessions'},{name:'totalUsers'},{name:'engagedSessions'}]
+      };
+      if (env.ENVIRONMENT === 'production' && property === '400860736') {
+        report.dimensionFilter = {filter:{fieldName:'streamId',stringFilter:{matchType:'EXACT',value:'5958778085'}}};
+      }
+      const p=await request('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',await googleToken,report);
       const v=p.rows?.[0]?.metricValues||[];return {sessions:metric(v[0]?.value),total_users:metric(v[1]?.value),engaged_sessions:metric(v[2]?.value)};
     }),
     source(searchConsoleConfigured,async()=>{
