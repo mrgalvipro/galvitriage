@@ -1,9 +1,8 @@
 name: GalviStudio isolated production email delivery
 on:
-  workflow_run:
-    workflows: [GalviStudio production direct access release]
-    types: [completed]
+  push:
     branches: [main]
+    paths: [.github/workflows/galvistudio-production-email-canary.yml]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   probe:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == 'd49f3394fa751e91fae8fb11d01dac34ea7b0b3d'
+    if: github.repository == 'mrgalvipro/galvitriage' && github.event.head_commit.message == 'Run authorized isolated GalviCare delivery check'
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
