@@ -36,11 +36,12 @@ jobs:
         run: |
           set -euo pipefail
           base=https://galvicare-0-5-production.mrgalvipro.workers.dev
-          for path in /health /ready /access; do
+          for path in /health /ready /access '/access?forgot=1' /galviboard /api/v1/operator/galviboard /api/v1/day7/customer-access/readiness; do
             code=$(curl -sS --max-time 20 -o /tmp/probe -w '%{http_code}' "$base$path")
             printf '%s HTTP %s\n' "$path" "$code"
-            if [ "$path" = /access ]; then
+            if [[ "$path" == /access* ]]; then
               if grep -Fq 'Secure GalviChart access' /tmp/probe; then echo secure_access_page=true; else echo secure_access_page=false; fi
+              if grep -Fqi 'Forgot password' /tmp/probe; then echo self_service_reset_present=true; else echo self_service_reset_present=false; fi
             fi
           done
           curl -sSL --max-time 20 https://www.galvipro.com -o /tmp/site
