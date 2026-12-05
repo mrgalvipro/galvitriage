@@ -21,6 +21,16 @@ async function acceptedArtifact(env,bmrId,product){
   return {...row,content};
 }
 
+async function chartSection(read, name, unavailable){
+  try{
+    return await read();
+  }catch(error){
+    if(!/no such (?:table|column)/i.test(String(error?.message||error)))throw error;
+    unavailable.push(name);
+    return null;
+  }
+}
+
 async function canonicalGalviChart(env,core,care){
   const scoreRow=await first(env.DB,`SELECT result_id,payload_json,record_version,created_at FROM gv1_day2_intake_results WHERE bmr_id=? AND result_type='score' ORDER BY record_version DESC,created_at DESC LIMIT 1`,core.bmr_id);
   const score=parse(scoreRow?.payload_json,{});
@@ -254,15 +264,21 @@ export async function handleOperatorWorkspace(request,env,ctx,path,identity){
     if(!core) throw new GVError('GV_NOT_FOUND','Business Medical Record not found.',404);
     const sessions=await all(env.DB,`SELECT session_id,current_stage,status,started_at,completed_at,updated_at FROM gv1_assessment_sessions WHERE bmr_id=? ORDER BY updated_at DESC LIMIT 25`,bmrId);
     const evidence=await all(env.DB,`SELECT evidence_id,session_id,evidence_type,source_product,source_reference,confidence,evidence_version,created_at FROM gv1_evidence_items WHERE bmr_id=? ORDER BY created_at DESC LIMIT 50`,bmrId);
-    const [reasoningBase,care,timelineProjection,reviewCandidates]=await Promise.all([getReasoning(env,bmrId,{history:false}),getCare(env,bmrId,{history:false,limit:100}),getDay5Timeline(env,bmrId,{limit:100}),acceptedArtifactReviewCandidates(env,bmrId)]);
+    const unavailable=[];
+    const [reasoningBase,care,timelineProjection,reviewCandidates]=await Promise.all([
+      chartSection(()=>getReasoning(env,bmrId,{history:false}),'reasoning',unavailable),
+      chartSection(()=>getCare(env,bmrId,{history:false,limit:100}),'care',unavailable),
+      chartSection(()=>getDay5Timeline(env,bmrId,{limit:100}),'timeline',unavailable),
+      chartSection(()=>acceptedArtifactReviewCandidates(env,bmrId),'artifact_review',unavailable)
+    ]);
     const canonicalFindings=Array.isArray(reasoningBase?.findings)?reasoningBase.findings:[];
     const existing=new Set(canonicalFindings.map(f=>text(f.finding_id)));
-    const reasoning={...reasoningBase,findings:[...canonicalFindings,...reviewCandidates.filter(f=>!existing.has(f.finding_id))],ai_review_candidates:reviewCandidates};
+    const reasoning={...reasoningBase,findings:[...canonicalFindings,...(reviewCandidates||[]).filter(f=>!existing.has(f.finding_id))],ai_review_candidates:reviewCandidates||[]};
     const timeline=Array.isArray(timelineProjection)?timelineProjection:(timelineProjection?.entries||[]);
     let historical_founder_context=null,historical_context_error=null;
     try{historical_founder_context=await getFounderHealthProjection(env,bmrId);}catch(error){historical_context_error={code:'GV_OPTIONAL_PROJECTION_UNAVAILABLE',correlation_id:ctx.correlation};}
-    const galvichart=await canonicalGalviChart(env,core,care);
-    return success(ctx,{identity:{founder:{founder_id:core.founder_id,first_name:core.first_name,last_name:core.last_name,email:core.email},venture:{venture_id:core.venture_id,venture_name:core.venture_name,stage:core.stage,industry:core.industry},bmr:{bmr_id:core.bmr_id,lifecycle_status:core.lifecycle_status,record_version:core.record_version,current_session_id:core.current_session_id,opened_at:core.opened_at,updated_at:core.updated_at}},galvichart,sessions,evidence,reasoning,care,timeline,historical_founder_context,historical_context_error});
+    const galvichart=await chartSection(()=>canonicalGalviChart(env,core,care),'chart_summary',unavailable);
+    return success(ctx,{identity:{founder:{founder_id:core.founder_id,first_name:core.first_name,last_name:core.last_name,email:core.email},venture:{venture_id:core.venture_id,venture_name:core.venture_name,stage:core.stage,industry:core.industry},bmr:{bmr_id:core.bmr_id,lifecycle_status:core.lifecycle_status,record_version:core.record_version,current_session_id:core.current_session_id,opened_at:core.opened_at,updated_at:core.updated_at}},galvichart,sessions,evidence,reasoning,care,timeline,historical_founder_context,historical_context_error,unavailable_sections:unavailable.sort()});
   }
   return null;
 }
