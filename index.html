@@ -2646,11 +2646,14 @@ function mountFounderReturn(inputForm) {
   const panel = document.createElement('details');
   panel.id = 'founder-return-access';
   panel.className = 'inclusions';
-  panel.innerHTML = '<summary>Returning Patient? Sign in to your Founder record</summary>'
+  panel.innerHTML = '<summary>Returning Pre-Founder? Sign in to your Founder record</summary>'
     + '<form><label>Email <input name="email" type="email" autocomplete="username" required></label>'
     + '<label>Password <input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>'
     + '<button type="submit">Sign in and view GalviChart</button><p role="status"></p></form>'
-    + '<p>Forgot your password? Open your original signed-in Founder tab and choose Refresh Return Password.</p>';
+    + '<p><a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access" target="_blank" rel="noopener noreferrer">Sign in with a GalviCare invitation account</a></p>'
+    + '<details><summary>Forgot your password?</summary>'
+    + '<p>For Founder return access, open your original signed-in Founder tab and choose Refresh Return Password.</p>'
+    + '<p>If you received a Business Physician invitation, use the access page for the environment named in that email. For help restoring access to your existing record, <a href="mailto:galvipro@gmail.com?subject=GalviChart%20access%20help">contact GalviCare support</a>. Do not send your password.</p></details>';
   inputForm.before(panel);
   const form = panel.querySelector('form');
   const button = form.querySelector('button');
