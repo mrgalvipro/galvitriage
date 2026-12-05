@@ -1,4 +1,4 @@
-name: GalviStudio production OAuth canary (no email)
+name: GalviStudio production OAuth and GalviBoard canary (no email)
 on:
   push:
     branches: [main]
@@ -47,6 +47,19 @@ jobs:
             const d=(await r.json()).data;
             console.log(JSON.stringify({configured:d.configured===true,oauth_ready:d.oauth_ready===true,send_scope_confirmed:d.send_scope_confirmed===true,status:d.status,provider_status:d.provider_status,email_sent:false}));
             if(!d.configured||!d.oauth_ready||!d.send_scope_confirmed)throw Error('Gmail readiness failed');
+            const boardPath='/api/v1/operator/galviboard';
+            const signedOut=await fetch(base+boardPath,{redirect:'error'});
+            if(signedOut.status!==401)throw Error('GalviBoard signed-out HTTP '+signedOut.status);
+            const board=await fetch(base+boardPath,{headers:{Cookie:cookie},redirect:'error'});
+            if(!board.ok)throw Error('GalviBoard signed-in HTTP '+board.status);
+            const payload=await board.json();
+            if(payload.success!==true||!payload.data)throw Error('GalviBoard returned no authenticated projection');
+            const data=payload.data;
+            console.log(JSON.stringify({production_board_authenticated:true,anonymous_denied:true,
+              analytics_sections:Object.keys(data).filter(key=>/analytics|source|conversion|acquisition/i.test(key))}));
+            const denied=await fetch(base+boardPath+'/customer-360/operating/bmr_'+suffix,{headers:{Cookie:cookie},redirect:'error'});
+            if(denied.status!==404)throw Error('Unassigned Customer Intelligence 360 HTTP '+denied.status);
+            console.log('Customer Intelligence 360 withheld an unassigned record from the release operator.');
           }finally{
             if(cookie)try{await fetch(base+'/api/v1/operator/auth/logout',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},body:'{}'});}catch{}
             const end=q(new Date().toISOString());
