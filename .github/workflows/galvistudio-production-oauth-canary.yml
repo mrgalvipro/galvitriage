@@ -63,7 +63,8 @@ jobs:
             if(acquisition?.state!=='available'||acquisition.window_days!==30)throw Error('Visitor attribution was not available on production GalviBoard');
             console.log(JSON.stringify({visitor_attribution:acquisition}));
             const intake=await fetch(base+'/galvicare',{redirect:'error'});
-            if(!intake.ok||!(await intake.text()).includes('Email me a setup link'))throw Error('Production intake lacks first-time setup prompt');
+            const intakeHtml=await intake.text();
+            if(!intake.ok||!intakeHtml.includes('Email me a setup link')||!intakeHtml.includes('Returning operating-business customer?'))throw Error('Production intake lacks account entry links');
             const withoutRecipient={method:'POST',headers:{'Content-Type':'application/json'},body:'{}',redirect:'error'};
             for(const action of ['account-setup','forgot-password']){
               const request=await fetch(base+'/api/v1/day7/customer-access/'+action,withoutRecipient);
@@ -100,6 +101,15 @@ jobs:
             )
             SELECT
               (SELECT count(*) FROM subject) AS canonical_identity,
+              (SELECT count(DISTINCT b.bmr_id) FROM gv1_assessment_sessions s
+                JOIN gv1_business_medical_records b ON b.bmr_id=s.bmr_id
+                JOIN gv1_founder_venture_roles r ON r.venture_id=b.venture_id AND r.status='active' AND r.is_primary=1
+                JOIN gv1_founders f ON f.founder_id=r.founder_id
+                WHERE s.source='galvicare' AND s.client_session_key LIKE 'galvicare:%'
+                  AND lower(trim(f.email)) IN (SELECT email FROM subject)
+                  AND b.status IN ('open','active')
+                  AND NOT EXISTS (SELECT 1 FROM gv1_customer_accounts a WHERE a.principal_id=f.founder_id OR a.email_normalized=lower(trim(f.email)))
+              ) AS eligible_first_time_operating_records,
               (SELECT count(*) FROM subject s JOIN gv1_customer_accounts a ON a.principal_id=s.founder_id AND a.email_normalized=s.email AND a.status<>'disabled') AS operating_login_accounts,
               (SELECT count(*) FROM gv1_assessment_sessions WHERE bmr_id=${q(bmr)} AND source='galvicare' AND client_session_key LIKE 'galvicare:%') AS intake_bindings,
               (SELECT count(*) FROM payments WHERE session_id IN sessions AND product='GalviShot' AND payment_status='paid' AND stripe_session_id GLOB 'cs_live_*') AS verified_live_galvishot,
