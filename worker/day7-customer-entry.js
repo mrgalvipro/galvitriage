@@ -59,7 +59,16 @@ export default {async fetch(request,env,executionContext){
     if(path===READY&&request.method==='GET')return wrap(success(ctx,await customerAccessReadiness(env),200,'ok',{manual_repair:'NO'}));
     if(path===RESET&&request.method==='POST'){
       const input=await jsonBody(request);
-      const delivery=requestCustomerPasswordReset(env,input).catch(()=>console.warn('GalviCare password recovery request could not be completed'));
+      const delivery=(async()=>{
+        if(ctx.environment==='qa'&&env.GALVICHART_RESET_MAIL){
+          const response=await env.GALVICHART_RESET_MAIL.fetch('https://galvivault-day8-qa.mrgalvipro.workers.dev/api/v1/internal/qa/password-reset-mail',{
+            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:input?.email})
+          });
+          if(response.status!==204)throw new Error('QA mail worker rejected the recovery request');
+          return;
+        }
+        await requestCustomerPasswordReset(env,input);
+      })().catch(()=>console.warn('GalviCare password recovery request could not be completed'));
       if(executionContext?.waitUntil)executionContext.waitUntil(delivery);
       else await delivery;
       return wrap(success(ctx,{message:'If this email is eligible, a password reset link will arrive shortly.'},202,'accepted'));

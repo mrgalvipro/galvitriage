@@ -4,7 +4,9 @@
   "main": "worker/day7-commercial-entry.js",
   "compatibility_date": "2026-07-23",
   "workers_dev": true,
-  "observability": { "enabled": true },
+  "observability": {
+    "enabled": true
+  },
   "vars": {
     "ENVIRONMENT": "qa",
     "HUBSPOT_QA_ENABLED": "true",
@@ -54,6 +56,12 @@
       "database_name": "galvivault-0-5-qa",
       "database_id": "cdf9042b-ab09-498a-ac66-010b6cce47d4",
       "migrations_dir": "migrations/day1"
+    }
+  ],
+  "services": [
+    {
+      "binding": "GALVICHART_RESET_MAIL",
+      "service": "galvivault-day8-qa"
     }
   ]
 }

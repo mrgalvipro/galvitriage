@@ -1,3 +1,5 @@
+import { requestCustomerPasswordReset } from './domain/day7-customer-access-service.js';
+import { gmailConfigured } from './domain/gmail-patient-notification.js';
 import day8Worker from './day8-day7-entry.js';
 import { GVError, context, failure, headers, jsonBody, requireRuntime, success } from './day5-common.js';
 import { requireClinicianIdentity } from './auth/operator-identity.js';
@@ -168,6 +170,12 @@ export default {async fetch(request,env,executionContext){
   const url=new URL(request.url),path=url.pathname.replace(/\/+$/,'')||'/',ctx=context(request,env),shot=path.match(SHOT),apply=path.match(APPLY),commercialReassess=path.match(COMMERCIAL_REASSESS);
   try{
     requireRuntime(env,ctx);
+    if(path==='/api/v1/internal/qa/password-reset-mail'){
+      if(ctx.environment!=='qa'||request.method!=='POST'||ctx.origin)throw new GVError('GV_NOT_FOUND','Route unavailable.',404);
+      if(!gmailConfigured(env))throw new GVError('GV_EMAIL_UNAVAILABLE','QA mail delivery is unavailable.',503);
+      await requestCustomerPasswordReset(env,await jsonBody(request));
+      return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+    }
     if(request.method==='OPTIONS'&&path.startsWith('/api/v1/operator/'))return new Response(null,{status:204,headers:headers(ctx)});
     if(shot||apply||commercialReassess||path===REASSESS||path===LIFECYCLE||path===GALVIBOARD){const identity=await requireClinicianIdentity(request,env);if(identity.role!=='business_physician')throw new GVError('GV_AUTH_FORBIDDEN','Business Physician authorization is required.',403);
       if(path===GALVIBOARD&&request.method==='GET')return wrap(success(ctx,await buildGalviBoard(env,ctx,identity),200,'ok',{projection:'galviboard_1_0',read_only:true,source_of_truth:'galvivault_d1'}));
