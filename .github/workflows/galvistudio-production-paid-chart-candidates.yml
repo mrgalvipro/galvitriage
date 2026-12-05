@@ -1,0 +1,54 @@
+name: GalviStudio production paid chart eligibility (read only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/galvistudio-production-paid-chart-candidates.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'mrgalvipro/galvitriage' && github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Count eligible paid charts without exposing customer data
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          lineage=$(node --input-type=module -e "import {operatingSessionLineage} from './worker/domain/operating-session-lineage.js'; process.stdout.write(operatingSessionLineage)")
+          sql=$(cat <<SQL
+          WITH lineage AS ($lineage),
+          live AS (
+            SELECT DISTINCT session_id,stripe_session_id FROM payments
+            WHERE product='GalviShot' AND payment_status='paid'
+              AND paid_at IS NOT NULL AND stripe_session_id GLOB 'cs_live_*'
+          ), mapped AS (
+            SELECT DISTINCT l.bmr_id
+            FROM live p JOIN lineage l ON l.legacy_session=p.session_id
+            WHERE NOT EXISTS (SELECT 1 FROM lineage other WHERE other.legacy_session=p.session_id AND other.bmr_id<>l.bmr_id)
+          ), candidates AS (
+            SELECT DISTINCT m.bmr_id
+            FROM mapped m JOIN gv1_principal_contexts c ON c.bmr_id=m.bmr_id AND c.status='active'
+            JOIN gv1_customer_accounts a ON a.principal_id=c.founder_id AND a.status='active'
+            JOIN gv1_founders f ON f.founder_id=c.founder_id AND lower(trim(f.email))=a.email_normalized
+            JOIN gv1_day3_governed_artifacts g ON g.context_id=c.context_id AND g.bmr_id=m.bmr_id
+            WHERE g.product='GalviShot' AND g.validation_status='accepted'
+              AND g.approval_status IN ('not_required','approved') AND g.customer_projection=1
+          )
+          SELECT (SELECT count(DISTINCT stripe_session_id) FROM live) AS verified_live_shot_checkouts,
+            (SELECT count(*) FROM mapped) AS uniquely_linked_operating_records,
+            (SELECT count(*) FROM candidates) AS active_paid_chart_candidates,
+            (SELECT count(*) FROM candidates WHERE bmr_id='bmr_de871f83a1c6457dab2010c73b2d4a85') AS test22_eligible,
+            (SELECT count(*) FROM entitlements WHERE product='GalviShot' AND lower(entitlement_status) IN ('active','paid','granted')) AS qualifying_entitlement_rows;
+          SQL
+          )
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --command "$sql" --json |
+            jq -e '.[0].results[0] | select(.active_paid_chart_candidates != null)'
