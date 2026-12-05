@@ -64,3 +64,32 @@ jobs:
           run_query "$grant_sql" > /dev/null
           run_query "SELECT COUNT(*) AS active_grant FROM gv8_customer_360_grants WHERE operator_id='op_mrgalvipro_qa' AND journey_path='operating' AND record_id='bmr_ab9ab46c50524c7c9edf4dc5bc46484a' AND grant_kind='case_assignment' AND revoked_at IS NULL AND julianday(granted_at) <= julianday('now') AND julianday(expires_at) > julianday('now');" \
             | jq -e '.[0].results[0] | select(.active_grant == 1)'
+
+          diagnostic=$(cat <<SQL
+          WITH lineage AS ($lineage), paid AS (
+            SELECT DISTINCT p.session_id
+            FROM payments p JOIN lineage l ON l.legacy_session=p.session_id
+            WHERE l.bmr_id='$record' AND p.product='GalviShot'
+              AND p.payment_status='paid' AND p.stripe_session_id GLOB 'cs_test_*'
+              AND datetime(p.paid_at) BETWEEN '2026-12-05 18:58:00' AND '2026-12-05 19:02:00'
+          ), contexts AS (
+            SELECT c.context_id, c.bmr_id,
+              row_number() OVER (ORDER BY c.updated_at DESC, c.created_at DESC) AS founder_recency
+            FROM gv1_principal_contexts c
+            WHERE c.founder_id IN (SELECT founder_id FROM gv1_principal_contexts WHERE bmr_id='$record')
+              AND c.status='active'
+          )
+          SELECT c.founder_recency, c.bmr_id='$record' AS expected_record,
+            (SELECT count(*) FROM paid) AS test_shot_sessions,
+            (SELECT count(*) FROM product_results p JOIN paid ON paid.session_id=p.session_id
+               WHERE p.product='GalviShot' AND p.status='ready') AS ready_legacy_results,
+            (SELECT count(*) FROM gv1_day3_governed_artifacts a
+               WHERE a.context_id=c.context_id AND a.product='GalviShot') AS governed_results,
+            (SELECT count(*) FROM gv1_day3_governed_artifacts a
+               WHERE a.context_id=c.context_id AND a.product='GalviShot'
+                 AND a.validation_status='accepted' AND a.approval_status IN ('not_required','approved')
+                 AND a.customer_projection=1) AS projectable_results
+          FROM contexts c ORDER BY c.founder_recency;
+          SQL
+          )
+          run_query "$diagnostic" | jq -e '.[0].results | select(length > 0)'
