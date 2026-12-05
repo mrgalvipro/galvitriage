@@ -93,3 +93,30 @@ jobs:
           SQL
           )
           run_query "$diagnostic" | jq -e '.[0].results | select(length > 0)'
+
+          qa_url='https://galvivault-p0-day1-qa.mrgalvipro.workers.dev'
+          candidate='af57a00874bcf0ae6362428f55c8b9ec987d61a2'
+          deployed=false
+          for attempt in $(seq 1 36); do
+            if curl -fsS --max-time 8 "$qa_url/health?test24=$attempt" |
+               jq -e --arg sha "$candidate" '.environment == "qa" and .data.commit_sha == $sha' >/dev/null; then
+              deployed=true
+              break
+            fi
+            sleep 5
+          done
+          test "$deployed" = true
+
+          session_sql=$(cat <<SQL
+          WITH lineage AS ($lineage)
+          SELECT DISTINCT p.session_id
+          FROM payments p JOIN lineage l ON l.legacy_session=p.session_id
+          WHERE l.bmr_id='$record' AND p.product='GalviShot'
+            AND p.payment_status='paid' AND p.stripe_session_id GLOB 'cs_test_*'
+            AND datetime(p.paid_at) BETWEEN '2026-12-05 18:58:00' AND '2026-12-05 19:02:00';
+          SQL
+          )
+          qa_session=$(run_query "$session_sql" | jq -er '.[0].results | select(length==1) | .[0].session_id | select(test("^[A-Za-z0-9._:-]+$"))')
+          curl -fsS --max-time 20 "$qa_url/api/v1/day4/chart" \
+            -H "X-Galvi-Day3-Session: $qa_session" -H 'Content-Type: application/json' --data '{}' |
+            jq -e --arg record "$record" '{status, activated: .data.activated, same_record: (.data.bmr_id == $record), reason: .data.reason} | if .status=="ok" and .activated and .same_record then . else ., error("Test 24 chart failed activation or continuity") end'
