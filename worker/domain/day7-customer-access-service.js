@@ -247,12 +247,13 @@ export async function requestFirstCustomerAccount(env,input){
   const prior=await resolveAccount(env.DB,{principal_id:canonical.founder_id},canonical);
   if(prior.account)return;
   const raw=randomToken('gvn1_'),inviteHash=await hash(INVITE_SCOPE,raw),ts=now();
+  const verifiedAddressHash=await hash('day7:account-setup:email',email);
   const inserted=await env.DB.prepare(`INSERT INTO gv1_customer_login_invites
     (invite_hash,principal_id,bmr_id,legacy_session_id,source_type,source_entity_id,client_request_id,created_by_actor_type,created_by_actor_id,expires_at,created_at)
     SELECT ?,?,?,?,?,?,?,'customer_onboarding',?,?,?
     WHERE NOT EXISTS (SELECT 1 FROM gv1_customer_login_invites WHERE principal_id=?
       AND created_by_actor_type='customer_onboarding' AND revoked_at IS NULL AND created_at>?)`)
-    .bind(inviteHash,canonical.founder_id,canonical.bmr_id,sid,PRODUCT,canonical.bmr_id,
+    .bind(inviteHash,canonical.founder_id,canonical.bmr_id,sid,PRODUCT,verifiedAddressHash,
       newId('onboard'),canonical.founder_id,isoAfter(30*60*1000),ts,canonical.founder_id,isoAfter(-5*60*1000)).run();
   if(inserted.meta?.changes!==1)return;
   const notification=await sendPatientAccessEmail(env,email,customerUrl(env,raw));
@@ -266,7 +267,8 @@ async function redeemFirstCustomerAccount(env,invite,password){
   const bound=await first(env.DB,`SELECT 1 AS bound FROM gv1_assessment_sessions
     WHERE source='galvicare' AND client_session_key=? AND bmr_id=? LIMIT 1`,'galvicare:'+invite.legacy_session_id,invite.bmr_id);
   const email=lower(canonical.email);
-  if(!bound||canonical.founder_id!==invite.principal_id||!email)throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This account setup link is invalid or expired.',401);
+  if(!bound||canonical.founder_id!==invite.principal_id||!email||
+    invite.source_entity_id!==await hash('day7:account-setup:email',email))throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This account setup link is invalid or expired.',401);
   const credential=await encodePassword(password),accountId=newId('gca'),ts=now();
   const results=await env.DB.batch([
     env.DB.prepare(`INSERT INTO gv1_customer_accounts

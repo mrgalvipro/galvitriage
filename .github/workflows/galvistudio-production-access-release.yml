@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify visitor attribution deduplication
+        run: node --test tests/galvianalytics-visitor-attribution.test.mjs
       - name: Verify production OAuth readiness route syntax
         run: node --check worker/production-email-canary.js && node --check worker/day8-day7-entry.js && node --check worker/domain/day7-customer-access-service.js
       - name: Verify exact production config and regression
