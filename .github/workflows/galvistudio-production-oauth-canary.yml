@@ -26,6 +26,7 @@ jobs:
           node --input-type=module <<'NODE'
           import {randomBytes,createHash,randomUUID,webcrypto} from 'node:crypto';
           import {spawnSync} from 'node:child_process';
+          import {operatingSessionLineage} from './worker/domain/operating-session-lineage.js';
           const base='https://galvicare-0-5-production.mrgalvipro.workers.dev';
           const access=await fetch(base+'/access');
           if(!access.ok||!(await access.text()).includes('Secure GalviChart access'))throw Error('Production access not stable');
@@ -57,6 +58,21 @@ jobs:
             const data=payload.data;
             console.log(JSON.stringify({production_board_authenticated:true,anonymous_denied:true,
               analytics_sections:Object.keys(data).filter(key=>/analytics|source|conversion|acquisition/i.test(key))}));
+            const metrics=data.external_executive_metrics||{};
+            console.log(JSON.stringify({analytics_source_status:Object.fromEntries(
+              ['ga4','search_console','hubspot','clarity'].map(key=>[key,metrics[key]?.status||metrics[key]?.state||'missing'])),
+              identity_linkage:metrics.identity_linkage?.state||'missing'}));
+            const [paymentAudit]=sql(`WITH lineage AS (${operatingSessionLineage}),
+              paid AS (SELECT session_id,stripe_session_id FROM payments
+                WHERE payment_status='paid' AND paid_at IS NOT NULL
+                AND stripe_session_id GLOB 'cs_live_*'),
+              links AS (SELECT legacy_session,count(DISTINCT bmr_id) AS records FROM lineage GROUP BY legacy_session)
+              SELECT count(*) AS verified_live_checkout_rows,
+                count(DISTINCT stripe_session_id) AS distinct_live_checkouts,
+                sum(CASE WHEN links.records=1 THEN 1 ELSE 0 END) AS uniquely_linked_rows,
+                sum(CASE WHEN links.records>1 THEN 1 ELSE 0 END) AS ambiguous_rows
+              FROM paid LEFT JOIN links ON links.legacy_session=paid.session_id`);
+            console.log(JSON.stringify({production_checkout_evidence:paymentAudit.results[0]}));
             const denied=await fetch(base+boardPath+'/customer-360/operating/bmr_'+suffix,{headers:{Cookie:cookie},redirect:'error'});
             if(denied.status!==404)throw Error('Unassigned Customer Intelligence 360 HTTP '+denied.status);
             console.log('Customer Intelligence 360 withheld an unassigned record from the release operator.');
