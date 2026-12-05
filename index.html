@@ -1094,19 +1094,28 @@ assessmentForm.addEventListener('submit', async function(e){
       organization_stage: data.get('organization_stage') || 'unknown'
     });
 
-    const workerResult = await submitToGalviCareWorker(payload);
-    const workerSessionId = persistSessionId(workerResult.session_id || canonicalSessionId);
-    const workerScore = workerResult.score ? normalizeScoreResult(workerResult.score) : null;
-    if(workerScore){ workerScore.session_id = workerSessionId; cacheGalviScoreResult(workerScore); }
-    await offerFirstAccountSetup(workerSessionId);
-    displayResults(vitals);
-    markVitalsViewed({
-      score_band: vitals?.classification || vitals?.health_band || 'unknown',
-      lowest_domain: (vitals?.weakest_dimensions && vitals.weakest_dimensions[0]?.key) || 'unknown',
-      confidence_percent: vitals?.confidence || 0
-    });
-
-
+    const renderVitals=()=>{
+      displayResults(vitals);
+      markVitalsViewed({
+        score_band: vitals?.classification || vitals?.health_band || 'unknown',
+        lowest_domain: (vitals?.weakest_dimensions && vitals.weakest_dimensions[0]?.key) || 'unknown',
+        confidence_percent: vitals?.confidence || 0
+      });
+    };
+    const cacheWorkerScore=workerResult=>{
+      const workerSessionId=persistSessionId(workerResult.session_id||canonicalSessionId);
+      const workerScore=workerResult.score?normalizeScoreResult(workerResult.score):null;
+      if(workerScore){workerScore.session_id=workerSessionId;cacheGalviScoreResult(workerScore);}
+      return workerSessionId;
+    };
+    if(new URL(GALVICARE_INTAKE_ENDPOINT).hostname==='galvicare-0-5-production.mrgalvipro.workers.dev'){
+      const workerResult=await submitToGalviCareWorker(payload);
+      await offerFirstAccountSetup(cacheWorkerScore(workerResult));
+      renderVitals();
+    }else{
+      renderVitals();
+      submitToGalviCareWorker(payload).then(cacheWorkerScore).catch(err=>showGalviCareErrorCard(err,canonicalSessionId));
+    }
   } catch (err) {
     console.error('GalviCare browser result failed.', err);
     showGalviCareErrorCard(err, payload.session.session_id);
