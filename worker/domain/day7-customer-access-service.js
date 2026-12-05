@@ -292,7 +292,20 @@ export async function requestCustomerPasswordReset(env,input){
   if(!gmailConfigured(env))return;
   const account=await first(env.DB,`SELECT account_id,principal_id,email_normalized FROM gv1_customer_accounts
     WHERE email_normalized=? AND status<>'disabled'`,email);
-  if(!account)return;
+  if(!account){
+    if(env.ENVIRONMENT!=='production')return;
+    const candidates=await all(env.DB,`SELECT s.bmr_id,substr(s.client_session_key,11) AS legacy_session
+      FROM gv1_assessment_sessions s
+      JOIN gv1_business_medical_records b ON b.bmr_id=s.bmr_id
+      JOIN gv1_founder_venture_roles r ON r.venture_id=b.venture_id AND r.status='active' AND r.is_primary=1
+      JOIN gv1_founders f ON f.founder_id=r.founder_id
+      WHERE s.source='galvicare' AND s.client_session_key LIKE 'galvicare:%'
+        AND lower(trim(f.email))=? AND b.status IN ('open','active')
+        AND NOT EXISTS (SELECT 1 FROM gv1_customer_accounts a WHERE a.principal_id=f.founder_id OR a.email_normalized=?)
+      ORDER BY s.updated_at DESC`,email,email);
+    if(new Set(candidates.map(row=>row.bmr_id)).size!==1)return;
+    return requestFirstCustomerAccount(env,{session_id:candidates[0].legacy_session});
+  }
   const queued=await eligibleRecordsForPrincipal(env.DB,account.principal_id);
   const records=queued.length ? queued : await paidChartRecords(env.DB,account.principal_id);
   if(records.length!==1)return;
