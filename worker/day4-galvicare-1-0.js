@@ -1,4 +1,5 @@
 import day3Unified from './day3-unified-customer-api.js';
+import { operatingSessionLineage } from './domain/operating-session-lineage.js';
 
 export const DAY4_RELEASE = 'galvicare_1_0_day4';
 export const DAY4_SCHEMA = '0103';
@@ -126,6 +127,19 @@ async function latestContextForFounder(db, founderId) {
     ORDER BY updated_at DESC,created_at DESC LIMIT 1`, founderId);
 }
 
+async function contextForCustomerJourney(db, founderId, legacySessionId) {
+  const matches = await all(db, `WITH lineage AS (${operatingSessionLineage})
+    SELECT DISTINCT bmr_id FROM lineage WHERE legacy_session=? ORDER BY bmr_id LIMIT 2`, legacySessionId);
+  if (matches.length > 1) {
+    throw new Day4Error('GV_DAY4_CONTEXT_AMBIGUOUS', 'This GalviCare journey is linked to more than one record.', 409);
+  }
+  if (!matches.length) return latestContextForFounder(db, founderId);
+  return first(db, `SELECT context_id,founder_id,lifecycle_state,care_protocol,payer_type,record_mode,venture_id,bmr_id,status,record_version,created_at,updated_at
+    FROM gv1_principal_contexts
+    WHERE founder_id=? AND bmr_id=? AND status='active' AND record_mode='principal_plus_venture'
+    ORDER BY updated_at DESC,created_at DESC,context_id DESC LIMIT 1`, founderId, matches[0].bmr_id);
+}
+
 async function resolveContextById(db, contextId) {
   return first(db, `SELECT context_id,founder_id,lifecycle_state,care_protocol,payer_type,record_mode,venture_id,bmr_id,status,record_version,created_at,updated_at
     FROM gv1_principal_contexts WHERE context_id=?`, contextId);
@@ -141,7 +155,7 @@ async function resolveActorScope(request, env, requestedContextId = null) {
     const founder = await first(db, `SELECT founder_id,first_name,last_name,email,phone,consent_status,status,record_version
       FROM gv1_founders WHERE lower(email)=?`, low(legacy.founder.email));
     if (!founder) throw new Day4Error('GV_DAY4_CANONICAL_IDENTITY_MISSING', 'Canonical principal identity has not been established for this GalviCare session.', 409);
-    const context = requestedContextId ? await resolveContextById(db, requestedContextId) : await latestContextForFounder(db, founder.founder_id);
+    const context = requestedContextId ? await resolveContextById(db, requestedContextId) : await contextForCustomerJourney(db, founder.founder_id, legacySessionId);
     if (!context || context.founder_id !== founder.founder_id) {
       throw new Day4Error('GV_AUTH_FORBIDDEN', 'Requested GalviChart does not belong to this authenticated GalviCare session.', 403);
     }
