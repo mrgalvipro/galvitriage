@@ -10,6 +10,7 @@ jobs:
   inspect:
     if: github.repository == 'mrgalvipro/galvitriage' && github.ref == 'refs/heads/qa-revamped-galvicare-0-5'
     strategy:
+      fail-fast: false
       matrix:
         include:
           - environment: qa
@@ -37,8 +38,26 @@ jobs:
             jq -e --arg worker "$WORKER" '
               select(.success == true) |
               (.result.bindings // []) as $b |
-              {worker:$worker, bindings: [
+              {worker:$worker, mail_service:any($b[]; .name=="GALVICHART_RESET_MAIL" and .type=="service" and .service=="galvivault-day8-qa"), bindings: [
                 {name:"GMAIL_OAUTH_CLIENT_ID",present:any($b[]; .name=="GMAIL_OAUTH_CLIENT_ID" and (.type=="plain_text" or .type=="secret_text"))},
                 {name:"GMAIL_OAUTH_CLIENT_SECRET",present:any($b[]; .name=="GMAIL_OAUTH_CLIENT_SECRET" and .type=="secret_text")},
                 {name:"GMAIL_OAUTH_REFRESH_TOKEN",present:any($b[]; .name=="GMAIL_OAUTH_REFRESH_TOKEN" and .type=="secret_text")}
-              ]} | . + {all_configured:all(.bindings[];.present)} | if .all_configured then . else . , error("Gmail bindings incomplete") end'
+              ]} | . + {all_configured:all(.bindings[];.present)} | if (if $worker=="galvivault-p0-day1-qa" then .mail_service else .all_configured end) then . else . , error("Mail delivery binding missing") end'
+
+      - name: Check deployed QA mail handler with an empty request
+        if: matrix.worker == 'galvivault-day8-qa'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 32); do
+            status=$(curl -sS --max-time 7 -o /dev/null -w '%{http_code}' \
+              -H 'Content-Type: application/json' --data '{}' \
+              'https://galvivault-day8-qa.mrgalvipro.workers.dev/api/v1/internal/qa/password-reset-mail') || status=000
+            if [ "$status" = 204 ]; then
+              echo "QA reset handler verified with no recipient and no email sent."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "QA reset handler was not ready (HTTP $status)."
+          exit 1
