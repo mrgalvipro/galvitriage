@@ -43,8 +43,9 @@ jobs:
           SQL
           )
           run_query "$sql" | jq -e '.[0].results[0] | select(.verified_product_payments != null)'
-          sql=$(cat <<'SQL'
-          WITH test_checkout AS (
+          lineage=$(node --input-type=module -e "import {operatingSessionLineage} from './worker/domain/operating-session-lineage.js'; process.stdout.write(operatingSessionLineage)")
+          sql=$(cat <<SQL
+          WITH lineage AS ($lineage), test_checkout AS (
             SELECT DISTINCT session_id, product FROM payments
             WHERE payment_status='paid' AND stripe_session_id GLOB 'cs_test_*'
               AND ((product='GalviScore' AND datetime(paid_at) BETWEEN '2026-12-05 18:49:00' AND '2026-12-05 18:53:00')
@@ -55,8 +56,7 @@ jobs:
           SELECT (SELECT COUNT(*) FROM test_checkout WHERE product='GalviScore') AS score_sessions,
             (SELECT COUNT(*) FROM test_checkout WHERE product='GalviShot') AS shot_sessions,
             (SELECT COUNT(*) FROM paired) AS same_journey_sessions,
-            (SELECT COUNT(DISTINCT a.bmr_id) FROM gv1_assessment_sessions a JOIN paired p
-              ON a.client_session_key='galvicare:' || p.session_id WHERE a.source='galvicare') AS canonical_bmrs;
+            (SELECT COUNT(DISTINCT a.bmr_id) FROM lineage a JOIN paired p ON a.legacy_session=p.session_id) AS canonical_bmrs;
           SQL
           )
           run_query "$sql" | jq -e '.[0].results[0] | select(.same_journey_sessions != null)'
