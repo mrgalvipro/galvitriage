@@ -2718,11 +2718,16 @@ function mountFounderReturn(inputForm) {
     + '<form><label>Email <input name="email" type="email" autocomplete="username" required></label>'
     + '<label>Password <input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>'
     + '<button type="submit">Sign in and view GalviChart</button><p role="status"></p></form>'
-    + '<p><a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access" target="_blank" rel="noopener noreferrer">Sign in with a GalviCare invitation account</a></p>'
-    + '<details><summary>Forgot your password?</summary>'
+    + '<details><summary>Forgot your Pre-Founder password?</summary>'
     + '<p>For Founder return access, open your original signed-in Founder tab and choose Refresh Return Password.</p>'
-    + '<p>If you received a Business Physician invitation, use the access page for the environment named in that email. For help restoring access to your existing record, <a href="mailto:galvipro@gmail.com?subject=GalviChart%20access%20help">contact GalviCare support</a>. Do not send your password.</p></details>';
-  inputForm.before(panel);
+    + '<p>For help restoring your Pre-Founder record, <a href="mailto:galvipro@gmail.com?subject=GalviChart%20access%20help">contact GalviCare support</a>. Do not send your password.</p></details>';
+  const operating = document.createElement('section');
+  operating.className = 'inclusions';
+  operating.setAttribute('aria-label','Returning operating-business account');
+  operating.innerHTML = '<strong>Returning operating-business customer?</strong>'
+    + '<p><a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access" target="_blank" rel="noopener noreferrer">Sign in to GalviChart</a>'
+    + ' · <a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access?forgot=1" target="_blank" rel="noopener noreferrer">Forgot password?</a></p>';
+  inputForm.before(operating,panel);
   const form = panel.querySelector('form');
   const button = form.querySelector('button');
   const message = form.querySelector('[role="status"]');
