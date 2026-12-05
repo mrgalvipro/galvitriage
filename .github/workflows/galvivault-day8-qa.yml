@@ -9,6 +9,7 @@ on:
       - '.github/workflows/galvivault-day8-qa.yml'
       - 'clinician-portal/**'
       - 'worker/day8-entry.js'
+      - 'worker/day8-commercial-entry.js'
       - 'worker/day8-day6-entry.js'
       - 'worker/day8-day7-entry.js'
       - 'worker/day6-entry.js'
