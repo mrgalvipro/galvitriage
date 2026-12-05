@@ -219,7 +219,7 @@ test('secure access refresh offers authenticated re-entry and rejects mismatched
   function fixture(hash, mismatch=false){
     const calls=[],nodes={};
     function node(){return {hidden:false,value:'',textContent:'',children:[],appendChild(n){this.children.push(n)},replaceChildren(){this.children=[]},removeAttribute(){},addEventListener(_,fn){this.submit=fn},querySelector(){return nodes.button}}}
-    for(const id of ['activate','status','chart','password','email','login-email','password-label','button'])nodes[id]=node();
+    for(const id of ['activate','status','chart','password','email','login-email','password-label','return-sign-in','button'])nodes[id]=node();
     nodes.email.value='qa@example.test';nodes.password.value='synthetic-password';
     runInNewContext(source,{URLSearchParams,location:{hash,pathname:'/access'},history:{replaceState(){calls.push('strip')}},document:{getElementById:id=>nodes[id],createElement:node},fetch:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>url.endsWith('/chart')?{success:true,status:'ok',data:{activated:true,principal_id:'p',bmr_id:mismatch?'other':'b',sections:{}}}:{success:true,data:{galvichart_open_allowed:true,principal_id:'p',bmr_id:'b',legacy_session_id:'s'}}}}});
     return {calls,nodes};
