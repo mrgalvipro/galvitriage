@@ -234,3 +234,35 @@ test('secure access refresh offers authenticated re-entry and rejects mismatched
   const wrong=fixture('',true);await wrong.nodes.activate.submit({preventDefault(){}});
   assert.match(wrong.nodes.status.textContent,/does not match/);assert.equal(wrong.nodes.chart.children.length,0);
 });
+
+test('secure access requests a reset without a password and returns to sign-in after redemption', async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const source=read('qa-frontend-worker.js').split('const ACCESS_HTML = `')[1].split('</script></body></html>`')[0].split('<script>')[1];
+  for(const reset of [false,true]){
+    const calls=[], nodes={};
+    for(const id of ['activate','status','chart','password','email','login-email','password-label','button','forgot-password','return-sign-in']){
+      nodes[id]={value:'',hidden:false,removeAttribute(){},replaceChildren(){},
+        addEventListener(_,fn){this.submit=fn},querySelector(){return nodes.button}};
+    }
+    const location={pathname:'/access',search:reset?'':'?forgot=1',hash:reset?'#galviaccess=gvp1_'+'a'.repeat(64):''};
+    runInNewContext(source,{URLSearchParams,location,history:{replaceState(){}},
+      document:{getElementById:id=>nodes[id]},
+      fetch:async(url,options)=>{
+        calls.push({url,body:JSON.parse(options.body)});
+        return {ok:true,json:async()=>({success:true,data:reset?{password_reset:true}:{message:'Check your email.'}})};
+      }});
+    nodes.email.value='qa@example.test';
+    nodes.password.value=reset?'a-new-test-password':'';
+    await nodes.activate.submit({preventDefault(){}});
+    assert.equal(calls.length,1);
+    if(reset){
+      assert.match(calls[0].url,/activate$/);
+      assert.match(nodes.status.textContent,/Sign in with your new password/);
+      assert.equal(nodes.password.value,'');
+    }else{
+      assert.match(calls[0].url,/forgot-password$/);
+      assert.equal(calls[0].body.email,'qa@example.test');
+      assert.equal('password' in calls[0].body,false);
+    }
+  }
+});

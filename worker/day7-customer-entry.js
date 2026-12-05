@@ -1,10 +1,11 @@
 import day7Worker from './day7-entry.js';
 import { GVError, context, failure, headers, requireRuntime, jsonBody, success, hash } from './day5-common.js';
-import { activateCustomerAccess, loginCustomerAccess, customerAccessReadiness } from './domain/day7-customer-access-service.js';
+import { activateCustomerAccess, loginCustomerAccess, requestCustomerPasswordReset, customerAccessReadiness } from './domain/day7-customer-access-service.js';
 
 export const DAY7_CUSTOMER_ACCESS_RUNTIME='galvicare_1_0_returning_customer_access_v2';
 const ACTIVATE='/api/v1/day7/customer-access/activate';
 const LOGIN='/api/v1/day7/customer-access/login';
+const RESET='/api/v1/day7/customer-access/forgot-password';
 const READY='/api/v1/day7/customer-access/readiness';
 const INVITE_SCOPE='day7:customer-access:invite';
 
@@ -56,6 +57,13 @@ export default {async fetch(request,env,executionContext){
     if(ctx.origin&&!ctx.allowedOrigins.includes(ctx.origin))throw new GVError('GV_CORS_DENIED','The request origin is not allowed.',403);
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:headers(ctx)});
     if(path===READY&&request.method==='GET')return wrap(success(ctx,await customerAccessReadiness(env),200,'ok',{manual_repair:'NO'}));
+    if(path===RESET&&request.method==='POST'){
+      const input=await jsonBody(request);
+      const delivery=requestCustomerPasswordReset(env,input).catch(()=>console.warn('GalviCare password recovery request could not be completed'));
+      if(executionContext?.waitUntil)executionContext.waitUntil(delivery);
+      else await delivery;
+      return wrap(success(ctx,{message:'If this email is eligible, a password reset link will arrive shortly.'},202,'accepted'));
+    }
     if(path===ACTIVATE&&request.method==='POST'){
       const input=await jsonBody(request);
       let data,recovered=false;
