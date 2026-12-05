@@ -58,6 +58,11 @@ jobs:
             const data=payload.data;
             console.log(JSON.stringify({production_board_authenticated:true,anonymous_denied:true,
               analytics_sections:Object.keys(data).filter(key=>/analytics|source|conversion|acquisition/i.test(key))}));
+            const acquisition=data.analytics_phase_a?.visitor_attribution;
+            if(acquisition?.state!=='available'||acquisition.window_days!==30)throw Error('Visitor attribution was not available on production GalviBoard');
+            console.log(JSON.stringify({visitor_attribution:acquisition}));
+            const intake=await fetch(base+'/',{redirect:'error'});
+            if(!intake.ok||!(await intake.text()).includes('Email me a setup link'))throw Error('Production intake lacks first-time setup prompt');
             const metrics=data.external_executive_metrics||{};
             console.log(JSON.stringify({analytics_source_status:Object.fromEntries(
               ['ga4','search_console','hubspot','clarity'].map(key=>[key,metrics[key]?.status||metrics[key]?.state||'missing'])),
