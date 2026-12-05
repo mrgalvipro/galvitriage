@@ -42,7 +42,8 @@ export async function sendPatientAccessEmail(env, email, activationUrl) {
   const allowed = env.ENVIRONMENT === 'qa'
     ? ['galvicare-0-5-qa.mrgalvipro.workers.dev']
     : ['www.galvipro.com','galvipro.com','galvicare-0-5-production.mrgalvipro.workers.dev'];
-  if (url.protocol !== 'https:' || !allowed.includes(url.hostname) || url.username || url.password || url.port || !/(?:^|&)galviaccess=gv[ap]1_[a-zA-Z0-9]+$/.test(url.hash.slice(1))) return {...result,status:'invalid_activation_url'};
+  if (url.protocol !== 'https:' || !allowed.includes(url.hostname) || url.username || url.password || url.port || !/(?:^|&)galviaccess=gv[anp]1_[a-zA-Z0-9]+$/.test(url.hash.slice(1))) return {...result,status:'invalid_activation_url'};
+  const setup=/(?:^|&)galviaccess=gvn1_/.test(url.hash.slice(1));
   const reset=/(?:^|&)galviaccess=gvp1_/.test(url.hash.slice(1));
   const sender=clean(env.GMAIL_FROM_EMAIL);
   if (sender && !EMAIL.test(sender)) return {...result,status:'invalid_sender'};
@@ -58,12 +59,12 @@ export async function sendPatientAccessEmail(env, email, activationUrl) {
     const raw=encodeRaw([
       ...(sender ? ['From: GalviCare <'+sender+'>'] : []),
       'To: '+email,
-      reset ? 'Subject: Reset your GalviChart password' : 'Subject: Verify your GalviCare access',
+      setup ? 'Subject: Set up your GalviCare account' : reset ? 'Subject: Reset your GalviChart password' : 'Subject: Verify your GalviCare access',
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=UTF-8',
-      '', reset ? 'A password reset was requested for your GalviChart account.' : 'Your Business Physician has made an update available in GalviCare.',
-      reset ? 'Use this one-time link to choose a new password:' : 'Use this one-time link to securely access your existing GalviChart:',
-      '', url.href, '', reset ? 'This link expires in 30 minutes. If you did not request a reset, disregard this email.' : 'This invitation expires in 24 hours. If you did not expect it, disregard this email.',
+      '', setup ? 'Use this link to verify your email and set a GalviCare password.' : reset ? 'A password reset was requested for your GalviChart account.' : 'Your Business Physician has made an update available in GalviCare.',
+      (setup || reset) ? 'Use this one-time link to choose a password:' : 'Use this one-time link to securely access your existing GalviChart:',
+      '', url.href, '', (setup || reset) ? 'This link expires in 30 minutes. If you did not request it, disregard this email.' : 'This invitation expires in 24 hours. If you did not expect it, disregard this email.',
       '', 'GalviCare | Know Your Business Health'
     ].join('\r\n'));
     const response=await fetch(SEND_URL,{method:'POST',signal,headers:{Authorization:'Bearer '+access_token,'Content-Type':'application/json'},body:JSON.stringify({raw})});

@@ -93,6 +93,7 @@ jobs:
             curl -fsS "$base/access?forgot=1" -o /tmp/recovery
             grep -Fq 'Forgot password?' /tmp/recovery
             test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data '{}' "$base/api/v1/day7/customer-access/forgot-password")" = 202
+            test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data '{}' "$base/api/v1/day7/customer-access/account-setup")" = 202
             test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/canary/issue")" = 401
             curl -fsSL --max-redirs 3 "$base/operator/galviboard.html" -o /tmp/board
             echo "Board HTML retrieved"

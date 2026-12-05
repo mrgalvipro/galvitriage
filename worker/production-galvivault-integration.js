@@ -144,7 +144,7 @@ export default {
       if(!response.ok||payload?.data?.activated!==true||payload?.data?.principal_id!==session.principal_id||payload?.data?.bmr_id!==session.bmr_id) return safeJson({success:false,error:{code:'GV_AUTH_FORBIDDEN',message:'Record unavailable.'}},403,runtimeHeaders);
       return safeJson(payload,200,runtimeHeaders);
     }
-    if (bridgeEnabled && ['/api/v1/day7/customer-access/login','/api/v1/day7/customer-access/activate','/api/v1/day7/customer-access/readiness','/api/v1/day7/customer-access/forgot-password'].includes(url.pathname)) {
+    if (bridgeEnabled && ['/api/v1/day7/customer-access/login','/api/v1/day7/customer-access/activate','/api/v1/day7/customer-access/readiness','/api/v1/day7/customer-access/forgot-password','/api/v1/day7/customer-access/account-setup'].includes(url.pathname)) {
       const origin=request.headers.get('Origin');
       if(origin && origin!==url.origin) return safeJson({success:false,error:{code:'GV_CORS_DENIED',message:'Origin denied.'}},403,runtimeHeaders);
       const scopedEnv={...env,ALLOWED_ORIGIN:url.origin,ALLOWED_ORIGINS:url.origin};
