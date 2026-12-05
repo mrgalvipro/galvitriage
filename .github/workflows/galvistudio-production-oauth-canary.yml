@@ -89,6 +89,12 @@ jobs:
                 sum(CASE WHEN links.records>1 THEN 1 ELSE 0 END) AS ambiguous_rows
               FROM paid LEFT JOIN links ON links.legacy_session=paid.session_id`);
             console.log(JSON.stringify({production_checkout_evidence:paymentAudit.results[0]}));
+            const bmr='bmr_de871f83a1c6457dab2010c73b2d4a85';
+            const [schema]=sql("SELECT name FROM sqlite_schema WHERE type='table' AND (name LIKE 'gv1_day%' OR name LIKE 'gv1_care%' OR name LIKE 'gv1_%finding%' OR name LIKE 'gv1_%plan%' OR name LIKE 'gv1_%observation%') ORDER BY name");
+            console.log(JSON.stringify({chart_schema:schema.results.map(row=>row.name)}));
+            const chart=await fetch(base+'/api/v1/operator/business-medical-records/'+bmr+'/chart',{headers:{Cookie:cookie},redirect:'error'});
+            const chartPayload=await chart.json();
+            console.log(JSON.stringify({existing_operating_chart_http:chart.status,code:chartPayload.error?.code||null,same_record:chartPayload.data?.identity?.bmr?.bmr_id===bmr}));
             const denied=await fetch(base+boardPath+'/customer-360/operating/bmr_'+suffix,{headers:{Cookie:cookie},redirect:'error'});
             if(denied.status!==404)throw Error('Unassigned Customer Intelligence 360 HTTP '+denied.status);
             console.log('Customer Intelligence 360 withheld an unassigned record from the release operator.');
