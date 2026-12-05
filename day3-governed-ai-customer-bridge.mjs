@@ -59,13 +59,25 @@ const DAY3_CUSTOMER_BRIDGE_SOURCE = String.raw`(()=>{
     return legacy;
   }
 
+  async function restoreScoreResult(sid){
+    try{return assertLegacyScoreContract(scoreResult());}
+    catch(error){
+      const day7=window.GalviCareDay7D;
+      if(typeof day7?.callAuthoritativeApi!=='function')throw error;
+      const response=await day7.callAuthoritativeApi(OLD_SCORE_ACTION,{});
+      const result=response?.result||response?.data||response;
+      if(session()!==sid||text(result?.session_id)!==sid)throw error;
+      return assertLegacyScoreContract(result);
+    }
+  }
+
   async function ensureCanonicalContext(){
     const sid=session();
     if(canonicalPromise&&canonicalSession===sid)return canonicalPromise;
     canonicalSession=sid;
     const pending=(async()=>{
       if(!sid)throw Object.assign(new Error('A valid GalviCare session is required before governed intelligence can run.'),{code:'GV_DAY3_SESSION_REQUIRED'});
-      const legacy=assertLegacyScoreContract(scoreResult());
+      const legacy=await restoreScoreResult(sid);
       const response=await api('/api/v1/day3/customer-bootstrap',{
         method:'POST',legacySession:sid,
         body:{
@@ -92,9 +104,8 @@ const DAY3_CUSTOMER_BRIDGE_SOURCE = String.raw`(()=>{
   }
 
   async function ensureCanonicalDay2(ref){
-    const legacy=assertLegacyScoreContract(scoreResult());
-    const visible=number(legacy.galviscore_score),canonical=number(ref?.canonical_score);
-    if(visible===null||canonical===null||Math.abs(visible-canonical)>1)throw Object.assign(new Error('Day 3 STOP: canonical Day 2 score does not match the visible deterministic GalviScore.'),{code:'GV_DAY3_CUSTOMER_SCORE_MISMATCH'});
+    const verified=await ensureCanonicalContext();
+    if(verified.context_id!==ref?.context_id||verified.canonical_score!==ref?.canonical_score||verified.legacy_session_id!==session())throw Object.assign(new Error('Day 3 STOP: canonical Day 2 score does not match the visible deterministic GalviScore.'),{code:'GV_DAY3_CUSTOMER_SCORE_MISMATCH'});
     return ref;
   }
 
