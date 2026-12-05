@@ -1103,7 +1103,7 @@ assessmentForm.addEventListener('submit', async function(e){
       });
     };
     const cacheWorkerScore=workerResult=>{
-      const workerSessionId=persistSessionId(workerResult.session_id||canonicalSessionId);
+      const workerSessionId = persistSessionId(workerResult.session_id || canonicalSessionId);
       const workerScore=workerResult.score?normalizeScoreResult(workerResult.score):null;
       if(workerScore){workerScore.session_id=workerSessionId;cacheGalviScoreResult(workerScore);}
       return workerSessionId;
@@ -1114,7 +1114,7 @@ assessmentForm.addEventListener('submit', async function(e){
       renderVitals();
     }else{
       renderVitals();
-      submitToGalviCareWorker(payload).then(cacheWorkerScore).catch(err=>showGalviCareErrorCard(err,canonicalSessionId));
+      submitToGalviCareWorker(payload).then(cacheWorkerScore).catch(err=>showGalviCareErrorCard(err, canonicalSessionId));
     }
   } catch (err) {
     console.error('GalviCare browser result failed.', err);
