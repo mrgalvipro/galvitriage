@@ -7,6 +7,7 @@ on:
       - qa-revamped-galvicare-0-5
     paths:
       - index.html
+      - tests/qa-account-setup-gate.test.mjs
       - worker/day7-customer-entry.js
       - worker/day9-galvicare-continuity.js
       - worker/day2.js
@@ -129,7 +130,7 @@ jobs:
 
       - name: Verify and deploy QA customer-access Worker
         run: |
-          node --test tests/day7-customer-access.test.mjs
+          node --test tests/day7-customer-access.test.mjs tests/qa-account-setup-gate.test.mjs
           npx --yes wrangler@4.120.0 deploy --config wrangler.day8.json --keep-vars
           curl -fsS --retry 5 --retry-all-errors -H 'Content-Type: application/json' --data '{}' https://galvivault-day8-qa.mrgalvipro.workers.dev/api/v1/internal/qa/account-setup-mail
           npx --yes wrangler@4.120.0 deploy --config wrangler.day7.json --keep-vars

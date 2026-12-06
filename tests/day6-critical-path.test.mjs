@@ -16,14 +16,15 @@ test('Day 6 D1 configuration preserves the existing QA database binding', () => 
   assert.notEqual(db.database_id, 'YOUR_EXISTING_D1_DATABASE_ID');
 });
 
-test('Day 6 browser GalviVitals renders before non-blocking Worker persistence can fail', () => {
+test('GalviVitals waits for verified account setup in QA and retains non-blocking persistence outside QA', () => {
   const start = html.indexOf("assessmentForm.addEventListener('submit', async function(e){");
   const end = html.indexOf("document.getElementById('continue-to-galviscore')");
   assert.ok(start >= 0 && end > start, 'submit handler must be present');
   const submitHandler = html.slice(start, end);
   assert.ok(submitHandler.indexOf('displayResults(vitals);') < submitHandler.indexOf('submitToGalviCareWorker(payload).then'), 'GalviVitals must render before Worker persistence begins');
   assert.match(submitHandler, /submitToGalviCareWorker\(payload\)\.then[\s\S]*\.catch\(err=>showGalviCareErrorCard\(err, canonicalSessionId\)\)/);
-  assert.doesNotMatch(submitHandler, /await submitToGalviCareWorker\(payload\)/);
+  assert.match(submitHandler, /if\(qaAccountSetupRequired\(\)\)\{\s*const accepted=await submitToGalviCareWorker\(payload\);[\s\S]*?await requireQaAccountSetup\(sessionId\);\s*\}[\s\S]*?displayResults\(vitals\)/);
+  assert.match(submitHandler, /if\(!qaAccountSetupRequired\(\)\)submitToGalviCareWorker\(payload\)\.then/);
   const errorHandler = html.match(/function showGalviCareErrorCard[\s\S]*?function labelize/)?.[0];
   assert.ok(errorHandler, 'Worker warning handler must be present');
   assert.doesNotMatch(errorHandler, /innerHTML|retry-galvicare-worker|could not prepare your Worker-based result/);

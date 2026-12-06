@@ -78,9 +78,12 @@ jobs:
           # qa-frontend-worker.js is intentionally excluded here: it is owned by the
           # signed Day 7 GalviCare QA release gate and carries the already-proven
           # Phase-B operating-Founder presentation correction. Day 8 does not deploy it.
-          # Accept the signed care shell or the exact reviewed tag-free successor.
+          # Accept the signed care shell or an exact reviewed successor.
           if ! git diff --quiet "$SIGNED_DAY5_ACTIVE_CARE_SHA" "$GITHUB_SHA" -- index.html; then
-            test "$(git rev-parse "$GITHUB_SHA:index.html")" = "49093cf1241774515ef7b692b0a85aae1495bb99"
+            case "$(git rev-parse "$GITHUB_SHA:index.html")" in
+              49093cf1241774515ef7b692b0a85aae1495bb99|5607d0f5ee36395f393d378dcd87c13e2c28963e) ;;
+              *) echo "QA browser source differs from the reviewed care shell"; exit 1 ;;
+            esac
             node --input-type=module -e "import { readFileSync } from 'node:fs'; import { assertTagFreeCare } from './scripts/assert-tag-free-care.mjs'; assertTagFreeCare(readFileSync('index.html', 'utf8'));"
           fi
           git diff --exit-code "$SIGNED_DAY5_ACTIVE_CARE_SHA" "$GITHUB_SHA" -- \

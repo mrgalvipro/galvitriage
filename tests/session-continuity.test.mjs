@@ -114,7 +114,8 @@ test('startNewGalviCareAssessment is the only explicit replacement operation', (
   assert.deepEqual(sessionValues(ctx), [next, next, next]);
   assert.equal(ctx.localStorage.getItem('galvitriage_session_submitted'), 'false');
   assert.equal(ctx.localStorage.getItem('galviscore_last_result'), null);
-  assert.equal((html.match(/startNewGalviCareAssessment\(/g) || []).length, 1);
+  assert.equal((html.match(/startNewGalviCareAssessment\(/g) || []).length, 2);
+  assert.match(html, /if\(qaAccountSetupRequired\(\)\)startNewGalviCareAssessment\(\);\s*const payload = buildPayload/);
 });
 
 test('complete simulated journey uses exactly one session ID', () => {
