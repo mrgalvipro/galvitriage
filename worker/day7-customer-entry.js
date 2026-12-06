@@ -62,15 +62,26 @@ export default {async fetch(request,env,executionContext){
         return wrap(success(ctx,await firstCustomerAccountStatus(env,await jsonBody(request)),200,'ok'));
       if(path==='/api/v1/day7/customer-access/account-setup'){
         const input=await jsonBody(request);
+        if(typeof input?.session_id!=='string'||!/^gt_[A-Za-z0-9_-]{5,92}$/.test(input.session_id))
+          throw new GVError('GV_REQ_BODY_INVALID','A GalviTriage submission is required to request a setup email.',400);
+        let result;
         if(env.GALVICHART_RESET_MAIL){
           const delivery=await env.GALVICHART_RESET_MAIL.fetch('https://galvivault-day8-qa.mrgalvipro.workers.dev/api/v1/internal/qa/account-setup-mail',{
             method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:input?.session_id})
           });
-          if(delivery.status!==204)throw new GVError('GV_EMAIL_UNAVAILABLE','QA account setup email is unavailable.',503);
+          if(!delivery.ok)throw new GVError('GV_EMAIL_UNAVAILABLE','QA account setup email is temporarily unavailable. Try again.',503);
+          result=(await delivery.json()).data;
         }else{
-          await requestFirstCustomerAccount(env,input);
+          result=await requestFirstCustomerAccount(env,input);
         }
-        return wrap(success(ctx,{message:'Check your inbox for the GalviCare setup link.'},202,'accepted'));
+        const messages={
+          accepted:'The email provider accepted your setup message. Check your inbox and spam folder, then return to this tab after creating your password.',
+          recent_request:'A setup request is already in progress or was recently sent. Check your inbox and spam folder, or retry in five minutes.',
+          already_active:'Your account is active. GalviVitals will open automatically.'
+        };
+        const message=messages[result?.status];
+        if(!message)throw new GVError('GV_EMAIL_UNAVAILABLE','A setup email could not be sent. Confirm the email on your GalviTriage submission and try again.',503);
+        return wrap(success(ctx,{message},202,'accepted'));
       }
     }
     if(path===RESET&&request.method==='POST'){

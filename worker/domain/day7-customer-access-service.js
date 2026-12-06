@@ -222,14 +222,14 @@ export async function issueCustomerAccessInvite(env,ctx,identity,bmrId,key){
 
 export async function requestFirstCustomerAccount(env,input){
   const sid=clean(input?.session_id);
-  if(!/^gt_[A-Za-z0-9_-]{5,92}$/.test(sid)||!gmailConfigured(env))return;
+  if(!/^gt_[A-Za-z0-9_-]{5,92}$/.test(sid)||!gmailConfigured(env))return {status:'unavailable'};
   const matches=await all(env.DB,`SELECT DISTINCT bmr_id FROM (${operatingSessionLineage}) WHERE legacy_session=? LIMIT 2`,sid);
-  if(matches.length!==1)return;
+  if(matches.length!==1)return {status:'unavailable'};
   const canonical=await canonicalForBmr(env.DB,matches[0].bmr_id);
   const email=lower(canonical.email);
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return;
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return {status:'unavailable'};
   const prior=await resolveAccount(env.DB,{principal_id:canonical.founder_id},canonical);
-  if(prior.account)return;
+  if(prior.account)return {status:prior.account.status==='active'?'already_active':'unavailable'};
   const raw=randomToken('gvn1_'),inviteHash=await hash(INVITE_SCOPE,raw),ts=now();
   const verifiedAddressHash=await hash('day7:account-setup:email',email);
   const inserted=await env.DB.prepare(`INSERT INTO gv1_customer_login_invites
@@ -239,11 +239,14 @@ export async function requestFirstCustomerAccount(env,input){
       AND created_by_actor_type='customer_onboarding' AND revoked_at IS NULL AND created_at>?)`)
     .bind(inviteHash,canonical.founder_id,canonical.bmr_id,sid,PRODUCT,verifiedAddressHash,
       newId('onboard'),canonical.founder_id,isoAfter(30*60*1000),ts,canonical.founder_id,isoAfter(-5*60*1000)).run();
-  if(inserted.meta?.changes!==1)return;
+  if(inserted.meta?.changes!==1)return {status:'recent_request'};
   const notification=await sendPatientAccessEmail(env,email,customerUrl(env,raw));
   if(notification?.status!=='accepted'){
     await env.DB.prepare('UPDATE gv1_customer_login_invites SET revoked_at=? WHERE invite_hash=?').bind(now(),inviteHash).run();
+    console.warn('QA setup email provider rejected the request',{status:notification?.status,providerStatus:notification?.provider_status});
+    return {status:'unavailable'};
   }
+  return {status:'accepted'};
 }
 
 async function redeemFirstCustomerAccount(env,invite,password){

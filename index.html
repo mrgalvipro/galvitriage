@@ -692,8 +692,9 @@ async function requireQaAccountSetup(sessionId,score){
   const request=async(path,body)=>{
     const response=await fetch(base+path,{method:'POST',cache:'no-store',
       headers:{'Content-Type':'application/json','X-Galvi-Day3-Session':sessionId},body:JSON.stringify(body)});
-    if(!response.ok)throw new Error('GalviCare could not verify account setup. Please try again.');
-    return (await response.json()).data;
+    const payload=await response.json();
+    if(!response.ok)throw new Error(payload.error?.message||'GalviCare could not verify account setup. Please try again.');
+    return payload.data;
   };
   const path='/api/v1/day7/customer-access/';
   const session={session_id:sessionId};
@@ -708,31 +709,42 @@ async function requireQaAccountSetup(sessionId,score){
   const form=document.getElementById('assessmentForm');
   const panel=document.createElement('section');
   panel.className='panel';
-  panel.innerHTML='<h2>Activate your GalviCare account</h2><p>Verify your email and create a password before continuing to GalviVitals.</p><button type="button" data-send>Email me a setup link</button> <button type="button" data-check>Continue to GalviVitals</button><p role="status" aria-live="polite"></p>';
-  const send=panel.querySelector('[data-send]'),check=panel.querySelector('[data-check]'),message=panel.querySelector('[role=status]');
+  panel.innerHTML='<h2>Activate your GalviCare account</h2><p>Verify your email and create a password. GalviVitals opens automatically after activation.</p><button type="button" data-send>Email me a setup link</button><p role="status" aria-live="polite"></p>';
+  const send=panel.querySelector('[data-send]'),message=panel.querySelector('[role=status]');
   form.after(panel);
-  form.hidden=true;
+  form.classList.add('hidden');
+  panel.scrollIntoView({block:'start'});
   send.onclick=async()=>{
     send.disabled=true;
     try{
-      await request(path+'account-setup',session);
-      message.textContent='Check your inbox. After creating your password, return here and continue.';
+      const delivery=await request(path+'account-setup',session);
+      message.textContent=delivery.message;
     }catch(error){message.textContent=error.message;}
     finally{send.disabled=false;}
   };
   await new Promise(resolve=>{
-    check.onclick=async()=>{
-      check.disabled=true;
+    let checking=false;
+    let complete=false;
+    let timer;
+    const check=async()=>{
+      if(checking||complete||document.hidden)return;
+      checking=true;
       try{
         if(await active()){
+          complete=true;
+          clearInterval(timer);
+          document.removeEventListener('visibilitychange',check);
           panel.remove();
+          form.classList.remove('hidden');
           resolve();
-          return;
         }
-        message.textContent='Activate your account using the email link before continuing.';
-      }catch(error){message.textContent=error.message;}
-      finally{check.disabled=false;}
+      }catch{
+        // Keep the gate closed during a transient status failure and retry.
+      }finally{checking=false;}
     };
+    timer=setInterval(check,4000);
+    document.addEventListener('visibilitychange',check);
+    void check();
   });
 }
 

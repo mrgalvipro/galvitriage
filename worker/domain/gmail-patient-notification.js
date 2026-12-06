@@ -62,9 +62,9 @@ export async function sendPatientAccessEmail(env, email, activationUrl) {
       setup ? 'Subject: Set up your GalviCare account' : reset ? 'Subject: Reset your GalviChart password' : 'Subject: Verify your GalviCare access',
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=UTF-8',
-      '', reset ? 'A password reset was requested for your GalviChart account.' : 'Your Business Physician has made an update available in GalviCare.',
+      '', setup ? 'You requested a GalviCare account during GalviTriage.' : reset ? 'A password reset was requested for your GalviChart account.' : 'Your Business Physician has made an update available in GalviCare.',
       setup ? 'Use this one-time link to verify your email and create a password:' : reset ? 'Use this one-time link to choose a new password:' : 'Use this one-time link to securely access your existing GalviChart:',
-      '', url.href, '', reset ? 'This link expires in 30 minutes. If you did not request a reset, disregard this email.' : 'This invitation expires in 24 hours. If you did not expect it, disregard this email.',
+      '', url.href, '', setup ? 'This link expires in 30 minutes. If you did not request it, disregard this email.' : reset ? 'This link expires in 30 minutes. If you did not request a reset, disregard this email.' : 'This invitation expires in 24 hours. If you did not expect it, disregard this email.',
       '', 'GalviCare | Know Your Business Health'
     ].join('\r\n'));
     const response=await fetch(SEND_URL,{method:'POST',signal,headers:{Authorization:'Bearer '+access_token,'Content-Type':'application/json'},body:JSON.stringify({raw})});

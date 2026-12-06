@@ -174,8 +174,11 @@ export default {async fetch(request,env,executionContext){
       if(ctx.environment!=='qa'||request.method!=='POST'||ctx.origin)throw new GVError('GV_NOT_FOUND','Route unavailable.',404);
       if(!gmailConfigured(env))throw new GVError('GV_EMAIL_UNAVAILABLE','QA mail delivery is unavailable.',503);
       const input=await jsonBody(request);
-      if(path.endsWith('/account-setup-mail'))await requestFirstCustomerAccount(env,input);
-      else await requestCustomerPasswordReset(env,input);
+      if(path.endsWith('/account-setup-mail')){
+        if(!input?.session_id)return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+        return wrap(success(ctx,await requestFirstCustomerAccount(env,input),200,'ok'));
+      }
+      await requestCustomerPasswordReset(env,input);
       return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
     }
     if(request.method==='OPTIONS'&&path.startsWith('/api/v1/operator/'))return new Response(null,{status:204,headers:headers(ctx)});
