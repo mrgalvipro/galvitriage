@@ -90,7 +90,7 @@ const NEW_USER_HTML = `<!doctype html>
 <style>body{margin:0;background:#f5f5f3;color:#1c2936;font:16px system-ui}header{background:#7b1d20;color:white;text-align:center;padding:12px;font-weight:700}main{max-width:550px;margin:48px auto;background:white;padding:28px;border-radius:14px}label,input,button{display:block}input,button{font:inherit;padding:12px;box-sizing:border-box;width:100%;margin:8px 0 16px}button{background:#174a73;color:white;border:0;border-radius:6px}p{line-height:1.5}</style>
 </head><body><header>GALVICARE QA / TEST ENVIRONMENT — NO LIVE PAYMENTS</header><main>
 <h1>New User Creation</h1>
-<p id="instructions">Create your GalviCare password to finish account activation. GalviVitals will open in your original GalviTriage tab.</p>
+<p id="instructions">Create your GalviCare password to finish account activation and continue to GalviVitals.</p>
 <form id="create" hidden>
 <label for="new-password">New password (at least 12 characters)</label>
 <input id="new-password" type="password" autocomplete="new-password" minlength="12" required>
@@ -133,6 +133,13 @@ const NEW_USER_HTML = `<!doctype html>
       password.value='';
       form.hidden=true;
       instructions.textContent='Your GalviCare account is active.';
+      const sessionId=payload.data.legacy_session_id;
+      if(/^gt_[A-Za-z0-9_-]{5,92}$/.test(sessionId||'')){
+        sessionStorage.setItem('galvicare_qa_activation_intake',sessionId);
+        status.textContent='Opening your GalviVitals…';
+        location.replace('/?onboarding=1');
+        return;
+      }
       status.textContent='Return to your GalviTriage tab. GalviVitals will open automatically.';
     }catch(error){status.textContent=error.message;}
     finally{button.disabled=false;}

@@ -744,6 +744,31 @@ async function requireQaAccountSetup(sessionId){
   });
 }
 
+async function resumeQaActivatedIntake(params){
+  if(params.get('onboarding')!=='1')return false;
+  const sessionId=sessionStorage.getItem('galvicare_qa_activation_intake');
+  if(!isValidGalviCareSessionId(sessionId))return false;
+  try{
+    const response=await fetch('https://galvivault-p0-day1-qa.mrgalvipro.workers.dev/api/v1/day7/customer-access/account-setup-status',{
+      method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:sessionId})
+    });
+    if(!response.ok||!(await response.json()).data?.activated)return false;
+    const output=await callGalviCareApi({action:'get_or_create_vitals',session_id:sessionId});
+    const vitals=output.result;
+    if(output.session_id!==sessionId||vitals?.product!=='GalviVitals')return false;
+    persistSessionId(sessionId);
+    cacheGalviScoreResult(normalizeScoreResult({...vitals,session_id:sessionId}));
+    localStorage.setItem(GALVI_SUBMITTED_STORAGE_KEY,'true');
+    displayResults(vitals);
+    markVitalsViewed({score_band:vitals.classification||vitals.health_band||'unknown'});
+    return true;
+  }catch(error){
+    showGalviCareErrorCard(error,sessionId);
+    return false;
+  }
+}
+
 function displayResults(vitals){
   const score=Number(vitals.score||0); showGalviCareState('VITALS');
   document.getElementById('totalScore').innerText=score+'/100';
@@ -1006,6 +1031,7 @@ async function routeGalviCareOnLoad(){
     }
   }
 
+  if(qaAccountSetupRequired()&&await resumeQaActivatedIntake(params))return true;
   if(await restoreGalviCareSession()) return true;
   showGalviCareTriageState();
   return false;
@@ -1113,7 +1139,7 @@ assessmentForm.addEventListener('submit', async function(e){
   }
 });
 
-document.getElementById('continue-to-galviscore')?.addEventListener('click',function(){ const sessionId=getStoredSessionId()||getOrCreateSessionId(); showGalviScorePaywall(sessionId); });
+document.getElementById('continue-to-galviscore')?.addEventListener('click',function(){ if(qaAccountSetupRequired())sessionStorage.removeItem('galvicare_qa_activation_intake'); const sessionId=getStoredSessionId()||getOrCreateSessionId(); showGalviScorePaywall(sessionId); });
 document.getElementById('galviscore-stripe-cta')?.addEventListener('click',function(){ const sessionId=persistSessionId(getStoredSessionId()||getOrCreateSessionId()); fireGalviEvent('stripe_click',{product:'galviscore',session_id:sessionId,stage:'GalviScore Paywall'}); window.top.location.href=stripeCheckoutUrl(GALVISCORE_STRIPE_PAYMENT_LINK,sessionId); });
 document.getElementById('galviscore-qa-override')?.addEventListener('click', function(){
   const cached = getCachedGalviScoreResult();

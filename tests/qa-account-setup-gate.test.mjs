@@ -51,3 +51,29 @@ test('QA intake stays locked until the server verifies this intake', async () =>
   await waiting;
   assert.equal(panel.removed, true);
 });
+
+
+test('activation handoff restores only the verified intake and renders GalviVitals', async () => {
+  const source = html.slice(html.indexOf('async function resumeQaActivatedIntake'), html.indexOf('function displayResults'));
+  let active = false;
+  const rendered = [];
+  const sessionId = 'gt_testintake';
+  const run = () => vm.runInNewContext(source + '\nresumeQaActivatedIntake(new URLSearchParams("onboarding=1"));', {
+    URLSearchParams, GALVI_SUBMITTED_STORAGE_KEY: 'submitted',
+    sessionStorage: { getItem: () => sessionId }, localStorage: { setItem() {} },
+    isValidGalviCareSessionId: id => id === sessionId,
+    fetch: async () => Response.json({ data: { activated: active } }),
+    callGalviCareApi: async body => {
+      assert.equal(body.action,'get_or_create_vitals');
+      assert.equal(body.session_id,sessionId);
+      return { session_id: sessionId, result: {product:'GalviVitals',score:54} };
+    },
+    persistSessionId() {}, cacheGalviScoreResult() {}, normalizeScoreResult: x => x,
+    displayResults: result => rendered.push(result), markVitalsViewed() {}
+  });
+  assert.equal(await run(), false);
+  assert.equal(rendered.length, 0);
+  active = true;
+  assert.equal(await run(), true);
+  assert.equal(rendered[0].product,'GalviVitals');
+});

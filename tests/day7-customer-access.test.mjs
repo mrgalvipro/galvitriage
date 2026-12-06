@@ -273,14 +273,15 @@ test('QA New User Creation submits a password without opening a chart',async()=>
   assert.match(page,/<h1>New User Creation<\/h1>/);
   assert.doesNotMatch(page,/Secure GalviChart access|\/day4\/chart/);
   const button={}, form={hidden:true,querySelector:()=>button}, password={value:'synthetic-password'};
-  const status={},instructions={}, requests=[];
+  const status={},instructions={}, requests=[], saved={}, destinations=[];
   const nodes={'create':form,'new-password':password,'creation-status':status,'instructions':instructions};
   runInNewContext(page.split('<script>')[1],{
-    URLSearchParams,location:{hash:'#galviaccess=gvn1_'+'a'.repeat(64),pathname:'/new-user'},
+    URLSearchParams,location:{hash:'#galviaccess=gvn1_'+'a'.repeat(64),pathname:'/new-user',replace:url=>destinations.push(url)},
+    sessionStorage:{setItem:(key,value)=>{saved[key]=value}},
     history:{replaceState(){}},document:{getElementById:id=>nodes[id]},
     fetch:async(url,options)=>{
       requests.push({url,body:JSON.parse(options.body)});
-      return {ok:true,json:async()=>({data:{account_setup:true}})};
+      return {ok:true,json:async()=>({data:{account_setup:true,legacy_session_id:'gt_testintake'}})};
     }
   });
   assert.equal(form.hidden,false);
@@ -289,5 +290,7 @@ test('QA New User Creation submits a password without opening a chart',async()=>
   assert.equal(requests[0].body.replace_existing_password,false);
   assert.equal(requests.length,1);
   assert.equal(form.hidden,true);
-  assert.match(status.textContent,/GalviVitals will open automatically/);
+  assert.match(status.textContent,/Opening your GalviVitals/);
+  assert.equal(saved.galvicare_qa_activation_intake,'gt_testintake');
+  assert.deepEqual(destinations,['/?onboarding=1']);
 });

@@ -260,7 +260,7 @@ async function redeemFirstCustomerAccount(env,invite,password,replacePassword){
     const account=prior.account;
     if(replacePassword===true){
       await redeemCustomerPasswordReset(env,{...invite,source_entity_id:account.account_id},password);
-      return {account_setup:true};
+      return {account_setup:true,legacy_session_id:invite.legacy_session_id};
     }
     if(account.status==='disabled'||(account.locked_until&&Date.parse(account.locked_until)>Date.now()))
       throw new GVError('GV_CUSTOMER_LOGIN_LOCKED','Account verification is unavailable. Try again later.',429);
@@ -283,7 +283,7 @@ async function redeemFirstCustomerAccount(env,invite,password,replacePassword){
     ]);
     if(results[1]?.meta?.changes!==1)
       throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This setup link cannot be reused.',401);
-    return {account_setup:true};
+    return {account_setup:true,legacy_session_id:invite.legacy_session_id};
   }
   const credential=await encodePassword(password),accountId=newId('gca');
   const results=await env.DB.batch([
@@ -299,7 +299,7 @@ async function redeemFirstCustomerAccount(env,invite,password,replacePassword){
   ]);
   if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1)
     throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This setup link cannot be reused. If you have an account, sign in or reset your password.',401);
-  return {account_setup:true};
+  return {account_setup:true,legacy_session_id:invite.legacy_session_id};
 }
 
 export async function firstCustomerAccountStatus(env,input){
