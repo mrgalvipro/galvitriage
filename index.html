@@ -1048,7 +1048,6 @@ async function offerFirstAccountSetup(sessionId){
   });
 }
 
-let pendingOperatingIntake=null;
 assessmentForm.addEventListener('submit', async function(e){
   e.preventDefault();
   const form = e.target;
@@ -1078,12 +1077,6 @@ assessmentForm.addEventListener('submit', async function(e){
     scoredAnswers[q.key] = Number(data.get(q.key));
   });
 
-  const intakeEmail=String(data.get('email')||'').trim().toLowerCase();
-  if(!pendingOperatingIntake||pendingOperatingIntake.email!==intakeEmail){
-    pendingOperatingIntake={email:intakeEmail,sessionId:startNewGalviCareAssessment()};
-  }else{
-    persistSessionId(pendingOperatingIntake.sessionId);
-  }
   const payload = buildPayload(data, scoredAnswers);
 
   try {
@@ -1117,20 +1110,16 @@ assessmentForm.addEventListener('submit', async function(e){
     };
     if(new URL(GALVICARE_INTAKE_ENDPOINT).hostname==='galvicare-0-5-production.mrgalvipro.workers.dev'){
       const workerResult=await submitToGalviCareWorker(payload);
-      pendingOperatingIntake=null;
       await offerFirstAccountSetup(cacheWorkerScore(workerResult));
       renderVitals();
     }else{
       renderVitals();
-      submitToGalviCareWorker(payload).then(workerResult=>{
-        cacheWorkerScore(workerResult);
-        pendingOperatingIntake=null;
-      }).catch(err=>showGalviCareErrorCard(err, canonicalSessionId));
+      submitToGalviCareWorker(payload).then(cacheWorkerScore).catch(err=>showGalviCareErrorCard(err, canonicalSessionId));
     }
   } catch (err) {
     console.error('GalviCare browser result failed.', err);
     showGalviCareErrorCard(err, payload.session.session_id);
-    submitError.textContent='GalviTriage could not continue. Your answers are still here. Try submitting again. Reference: '+payload.session.session_id;
+    submitError.textContent='GalviTriage could not continue. Your answers are still here. Try submitting again. If this is a new assessment, try a fresh browser session.';
     submitError.style.display='block';
     submitError.setAttribute('role','alert');
   } finally {
