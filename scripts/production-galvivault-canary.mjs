@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const prodUrl = String(process.env.PROD_URL || '').replace(/\/$/, '');
+const intakeOnly=process.env.CANARY_LIVE_INTAKE_ONLY==='true';
 const versionId = String(process.env.VERSION_ID || '').trim();
 const suffix = String(process.env.CANARY_SUFFIX || Date.now()).replace(/[^A-Za-z0-9_-]/g, '-');
 const output = process.env.CANARY_OUTPUT || '/tmp/production-galvivault-canary.json';
-if (!prodUrl || !versionId) throw new Error('PROD_URL and VERSION_ID are required');
+if (!prodUrl || (!versionId&&!intakeOnly)) throw new Error('PROD_URL and VERSION_ID are required');
 
 const email = `prod.galvicare.galvivault.e2e+${suffix}@example.invalid`;
 const primaryVenture = `PROD E2E Continuity ${suffix}`;
@@ -40,7 +41,7 @@ function payload(sessionId, ventureName) {
       venture_name: ventureName,
       website: '',
       organization_stage: 'Pre-Revenue',
-      organization_type: 'Nonprofit',
+      organization_type: intakeOnly?'Small Business':'Nonprofit',
       industry: 'Technology',
       revenue_range: '$10K-$50K',
       team_size: '1-5'
@@ -91,8 +92,8 @@ async function submit(sessionId, ventureName) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Origin': 'https://www.galvipro.com',
-      'Cloudflare-Workers-Version-Overrides': `galvicare-0-5-production="${versionId}"`
+      'Origin': intakeOnly?'https://mrgalvipro.github.io':'https://www.galvipro.com',
+      ...(versionId?{'Cloudflare-Workers-Version-Overrides': `galvicare-0-5-production="${versionId}"`}:{})
     },
     body: JSON.stringify(payload(sessionId, ventureName))
   });
@@ -104,7 +105,7 @@ async function submit(sessionId, ventureName) {
   return { session_id: sessionId, venture_name: ventureName, http_status: response.status, continuity, runtime };
 }
 
-const runs = [
+const runs = intakeOnly ? [await submit(`gt_prod_intake_${suffix}`,primaryVenture)] : [
   await submit(`gc_prod_e2e_${suffix}_a1`, primaryVenture),
   await submit(`gc_prod_e2e_${suffix}_a2`, primaryVenture),
   await submit(`gc_prod_e2e_${suffix}_b1`, secondaryVenture)
