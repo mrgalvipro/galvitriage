@@ -202,7 +202,7 @@ test('Gmail OAuth readiness confirms scope without email or secret disclosure',a
 
 test('email invitation has precedence over legacy restoration and a dedicated fail-closed page',()=>{
   const ui=read('qa-frontend-worker.js'),root=read('index.html'),chart=read('day4-galvichart-browser.js');
-  assert.ok(ui.includes("location.replace('/access#galviaccess='"));
+  assert.ok(ui.includes("token.startsWith('gvn1_')?'/new-user':'/access'"));
   assert.ok(ui.includes("url.pathname === '/access' ? ACCESS_HTML"));
   assert.ok(ui.includes("if(window.__galviInviteNavigation||new URLSearchParams(location.hash.slice(1)).has('galviaccess'))return true"));
   assert.ok(ui.includes("if(window.__galviInviteNavigation||new URLSearchParams(location.hash.slice(1)).has('galviaccess'))return"));
@@ -265,4 +265,29 @@ test('secure access requests a reset without a password and returns to sign-in a
       assert.equal('password' in calls[0].body,false);
     }
   }
+});
+
+test('QA New User Creation submits a password without opening a chart',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const page=read('qa-frontend-worker.js').split('const NEW_USER_HTML = `')[1].split('</script></body></html>`')[0];
+  assert.match(page,/<h1>New User Creation<\/h1>/);
+  assert.doesNotMatch(page,/Secure GalviChart access|\/day4\/chart/);
+  const button={}, form={hidden:true,querySelector:()=>button}, password={value:'synthetic-password'};
+  const status={},instructions={}, requests=[];
+  const nodes={'create':form,'new-password':password,'creation-status':status,'instructions':instructions};
+  runInNewContext(page.split('<script>')[1],{
+    URLSearchParams,location:{hash:'#galviaccess=gvn1_'+'a'.repeat(64),pathname:'/new-user'},
+    history:{replaceState(){}},document:{getElementById:id=>nodes[id]},
+    fetch:async(url,options)=>{
+      requests.push({url,body:JSON.parse(options.body)});
+      return {ok:true,json:async()=>({data:{account_setup:true}})};
+    }
+  });
+  assert.equal(form.hidden,false);
+  await form.onsubmit({preventDefault(){}});
+  assert.match(requests[0].url,/customer-access\/activate$/);
+  assert.equal(requests[0].body.replace_existing_password,false);
+  assert.equal(requests.length,1);
+  assert.equal(form.hidden,true);
+  assert.match(status.textContent,/GalviVitals will open automatically/);
 });

@@ -8,6 +8,7 @@ on:
     paths:
       - index.html
       - tests/qa-account-setup-gate.test.mjs
+      - tests/day7-customer-access.test.mjs
       - worker/day7-customer-entry.js
       - worker/day9-galvicare-continuity.js
       - worker/day2.js
