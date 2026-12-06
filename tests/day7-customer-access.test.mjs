@@ -294,3 +294,23 @@ test('QA New User Creation submits a password without opening a chart',async()=>
   assert.equal(saved.galvicare_qa_activation_intake,'gt_testintake');
   assert.deepEqual(destinations,['/?onboarding=1']);
 });
+
+test('GalviTriage sign-in resumes GalviVitals before attempting a chart',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const ui=read('qa-frontend-worker.js');
+  const source=ui.slice(ui.indexOf('  async function runLogin(w)'),ui.indexOf('  async function runActivate'));
+  const paths=[],opened=[],stored={};
+  const credentials={querySelector:selector=>({value:selector.includes('email')?'fixture@example.test':'fixture-password'})};
+  const context={working:false,text:String,status(){},credentials,
+    api:async(path,body)=>{
+      assert.match(path,/customer-access\/login$/);
+      assert.equal(body.resume_intake,true);
+      return {resume_onboarding:true,legacy_session_id:'gt_testintake'};
+    },
+    openChart:async data=>opened.push(data),
+    sessionStorage:{setItem:(key,value)=>{stored[key]=value}},location:{replace:path=>paths.push(path)}};
+  await runInNewContext(source+'\nrunLogin(credentials);',context);
+  assert.deepEqual(paths,['/?onboarding=1']);
+  assert.equal(stored.galvicare_qa_activation_intake,'gt_testintake');
+  assert.equal(opened.length,0);
+});

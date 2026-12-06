@@ -418,6 +418,27 @@ export async function activateCustomerAccess(env,ctx,input){
   }
 }
 
+async function verifiedUnpaidIntake(db,account){
+  const intake=await first(db,`SELECT bmr_id,legacy_session_id,source_entity_id
+    FROM gv1_customer_login_invites WHERE principal_id=? AND created_by_actor_type='customer_onboarding'
+      AND consumed_at IS NOT NULL AND revoked_at IS NULL
+    ORDER BY consumed_at DESC,created_at DESC,invite_hash DESC LIMIT 1`,account.principal_id);
+  if(!intake||!/^gt_[A-Za-z0-9_-]{5,92}$/.test(intake.legacy_session_id))return null;
+  const canonical=await canonicalForBmr(db,intake.bmr_id);
+  if(canonical.founder_id!==account.principal_id||lower(canonical.email)!==account.email_normalized||
+    intake.source_entity_id!==await hash('day7:account-setup:email',account.email_normalized))return null;
+  const sid=intake.legacy_session_id;
+  const lineage=await all(db,`SELECT DISTINCT bmr_id FROM (${operatingSessionLineage}) WHERE legacy_session=? LIMIT 2`,sid);
+  if(lineage.length!==1||lineage[0].bmr_id!==intake.bmr_id)return null;
+  const unlocked=await first(db,`SELECT 1 AS unlocked FROM entitlements WHERE session_id=?
+      AND lower(product) IN ('galviscore','galvishot','galvisight')
+      AND lower(entitlement_status) IN ('active','paid','granted','test_override')
+    UNION ALL SELECT 1 FROM payments WHERE session_id=?
+      AND lower(product) IN ('galviscore','galvishot','galvisight')
+      AND lower(payment_status) IN ('paid','succeeded','complete') LIMIT 1`,sid,sid);
+  return unlocked?null:sid;
+}
+
 export async function loginCustomerAccess(env,ctx,input){
   const email=lower(input?.email),password=clean(input?.password);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!password)throw new GVError('GV_CUSTOMER_LOGIN_INVALID','Email and password are required.',422);
   const account=await first(env.DB,`SELECT * FROM gv1_customer_accounts WHERE email_normalized=? LIMIT 1`,email);
@@ -426,6 +447,14 @@ export async function loginCustomerAccess(env,ctx,input){
   if(account.locked_until&&Date.parse(account.locked_until)>Date.now())throw new GVError('GV_CUSTOMER_LOGIN_LOCKED','Too many login attempts. Try again later.',429);
   const ok=await verifyPassword(password,account),ts=now();
   if(!ok){const attempts=Number(account.failed_attempts||0)+1,locked=attempts>=MAX_FAILED_ATTEMPTS?new Date(Date.now()+LOCK_MS).toISOString():null;await env.DB.prepare(`UPDATE gv1_customer_accounts SET failed_attempts=?,locked_until=?,status=?,updated_at=? WHERE account_id=?`).bind(attempts,locked,locked?'locked':'active',ts,account.account_id).run();throw new GVError('GV_CUSTOMER_LOGIN_FAILED','Email or password is incorrect.',401);}
+  if(ctx.environment==='qa'&&input?.resume_intake===true){
+    const sessionId=await verifiedUnpaidIntake(env.DB,account);
+    if(sessionId){
+      await env.DB.prepare(`UPDATE gv1_customer_accounts SET failed_attempts=0,locked_until=NULL,status='active',last_login_at=?,updated_at=? WHERE account_id=?`)
+        .bind(ts,ts,account.account_id).run();
+      return {resume_onboarding:true,legacy_session_id:sessionId,galvichart_open_allowed:false};
+    }
+  }
   let eligible=await eligibleRecordsForPrincipal(env.DB,account.principal_id);
   if(!eligible.length)eligible=await paidChartRecords(env.DB,account.principal_id);
   if(eligible.length===0)throw new GVError('GV_CUSTOMER_ACCESS_NOT_QUEUED','There is no current Business Physician update waiting. Complete GalviTriage to begin a new care event.',403);
