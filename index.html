@@ -2759,7 +2759,7 @@ function mountFounderReturn(inputForm) {
   operating.className='day7-return-login';
   operating.dataset.day7ReturnLogin='1';
   operating.innerHTML='<button type="button" class="secondary-button" data-day7-login-toggle aria-expanded="false">Returning Patient? Log in to GalviCare</button>'
-    + '<div class="day7-return-panel" data-day7-login-panel><p class="day7-return-intro"><strong>Returning care access</strong><br>Log in to resume your GalviCare journey or view a GalviChart update from your Business Physician.</p>'
+    + '<div class="day7-return-panel" data-day7-login-panel><p class="day7-return-intro"><strong>Returning care access</strong><br>Log in to view the GalviChart update or treatment item your Business Physician has waiting. If no care item is waiting, begin a new GalviTriage visit below.</p>'
     + '<div data-day7-login-fields><label>Email<input type="email" autocomplete="username" data-day7-login-email></label>'
     + '<label>Password<input type="password" autocomplete="current-password" data-day7-login-password></label>'
     + '<button type="button" data-day7-login-submit>Log in &amp; View GalviChart</button> <a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access?forgot=1" target="_blank" rel="noopener noreferrer">Forgot password?</a></div>'
@@ -2781,7 +2781,7 @@ function mountFounderReturn(inputForm) {
     status.classList.remove('error');
     status.textContent='Signing in to GalviCare…';
     try{
-      const result=await api('/api/v1/day7/customer-access/login',{email:email.value,password:password.value,resume_intake:true});
+      const result=await api('/api/v1/day7/customer-access/login',{method:'POST',body:{email:email.value,password:password.value,resume_intake:true}});
       const data=result.data;
       password.value='';
       if(data?.resume_onboarding===true&&isValidGalviCareSessionId(data.legacy_session_id)){
