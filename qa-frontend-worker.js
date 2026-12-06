@@ -83,9 +83,66 @@ const CUSTOMER_ACCESS_PATCH=`(()=>{
 })();`;
 
 // A returning-care invitation must never load the legacy intake/session-restoration scripts.
-const INVITE_REDIRECT = `<script>(()=>{const p=new URLSearchParams(location.hash.slice(1));if(p.has('galviaccess')){window.__galviInviteNavigation=true;document.documentElement.style.visibility='hidden';location.replace('/access#galviaccess='+encodeURIComponent(p.get('galviaccess')||''));}})();</script>`;
+const INVITE_REDIRECT = `<script>(()=>{const p=new URLSearchParams(location.hash.slice(1));if(p.has('galviaccess')){window.__galviInviteNavigation=true;document.documentElement.style.visibility='hidden';const token=p.get('galviaccess')||'';location.replace((token.startsWith('gvn1_')?'/new-user':'/access')+'#galviaccess='+encodeURIComponent(token));}})();</script>`;
+const NEW_USER_HTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New User Creation | GalviCare</title>
+<style>body{margin:0;background:#f5f5f3;color:#1c2936;font:16px system-ui}header{background:#7b1d20;color:white;text-align:center;padding:12px;font-weight:700}main{max-width:550px;margin:48px auto;background:white;padding:28px;border-radius:14px}label,input,button{display:block}input,button{font:inherit;padding:12px;box-sizing:border-box;width:100%;margin:8px 0 16px}button{background:#174a73;color:white;border:0;border-radius:6px}p{line-height:1.5}</style>
+</head><body><header>GALVICARE QA / TEST ENVIRONMENT — NO LIVE PAYMENTS</header><main>
+<h1>New User Creation</h1>
+<p id="instructions">Create your GalviCare password to finish account activation. GalviVitals will open in your original GalviTriage tab.</p>
+<form id="create" hidden>
+<label for="new-password">New password (at least 12 characters)</label>
+<input id="new-password" type="password" autocomplete="new-password" minlength="12" required>
+<button>Create account</button>
+</form>
+<p id="creation-status" role="status" aria-live="polite"></p></main>
+<script>
+(()=>{
+  const token=new URLSearchParams(location.hash.slice(1)).get('galviaccess')||'';
+  history.replaceState(null,'',location.pathname);
+  const form=document.getElementById('create');
+  const password=document.getElementById('new-password');
+  const button=form.querySelector('button');
+  const status=document.getElementById('creation-status');
+  const instructions=document.getElementById('instructions');
+  if(!/^gvn1_[a-f0-9]{64}$/.test(token)){
+    status.textContent='Open the setup link from your email, or request a fresh link in your GalviTriage tab.';
+    return;
+  }
+  let replacePassword=false;
+  form.hidden=false;
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    button.disabled=true;
+    status.textContent='Activating your account…';
+    try{
+      const response=await fetch('https://galvivault-p0-day1-qa.mrgalvipro.workers.dev/api/v1/day7/customer-access/activate',{
+        method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({invite_token:token,password:password.value,replace_existing_password:replacePassword})
+      });
+      const payload=await response.json();
+      if(payload.error?.code==='GV_CUSTOMER_SETUP_EXISTING_ACCOUNT'){
+        replacePassword=true;
+        instructions.textContent='An account already exists for this email. You can replace its password using this verified link. This signs out any existing GalviCare sessions.';
+        button.textContent='Replace password and activate';
+        status.textContent='Confirm the password replacement to continue.';
+        return;
+      }
+      if(!response.ok||payload.data?.account_setup!==true)throw Error(payload.error?.message||'Account activation failed. Request a fresh setup link if needed.');
+      password.value='';
+      form.hidden=true;
+      instructions.textContent='Your GalviCare account is active.';
+      status.textContent='Return to your GalviTriage tab. GalviVitals will open automatically.';
+    }catch(error){status.textContent=error.message;}
+    finally{button.disabled=false;}
+  };
+})();
+</script></body></html>`;
+
 const ACCESS_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GalviCare secure access</title><style>body{font:16px system-ui;background:#f5f5f3;color:#1c2936;margin:0}header{background:#7b1d20;color:white;text-align:center;padding:12px;font-weight:700}main{max-width:660px;margin:50px auto;background:white;padding:28px;border-radius:14px}input,button{font:inherit;padding:12px;box-sizing:border-box;width:100%;margin:8px 0}button{background:#174a73;color:white;border:0;border-radius:6px}p{line-height:1.5}section{border-top:1px solid #ddd;padding:12px 0}</style></head><body><header>GALVICARE QA / TEST ENVIRONMENT — NO LIVE PAYMENTS</header><main><h1>Secure GalviChart access</h1><p>Verify your Business Physician invitation or sign in to reopen your current care record. No previous browser session will be used.</p><form id="activate"><div id="login-email" hidden><label for="email">Email address</label><input id="email" type="email" autocomplete="username"></div><label id="password-label" for="password">Password (at least 12 characters for first-time access)</label><input id="password" type="password" autocomplete="current-password" minlength="12" required><button>Open my GalviChart update</button><a id="forgot-password" href="/access?forgot=1" hidden>Forgot password?</a></form><p><a id="return-sign-in" href="/access">Sign in with an existing QA account</a></p><p id="status" role="status" aria-live="polite"></p><div id="chart"></div></main><script>
 (()=>{const base='https://galvivault-p0-day1-qa.mrgalvipro.workers.dev', form=document.getElementById('activate'),status=document.getElementById('status'),chart=document.getElementById('chart'),password=document.getElementById('password'),button=form.querySelector('button'),email=document.getElementById('email');let token=new URLSearchParams(location.hash.slice(1)).get('galviaccess')||'';
+if(token.startsWith('gvn1_')){location.replace('/new-user#galviaccess='+encodeURIComponent(token));return;}
 const recovery=new URLSearchParams(location.search||'').get('forgot')==='1';
 history.replaceState(null,'',location.pathname);
 function loginMode(message){token='';const forgot=document.getElementById('forgot-password');if(forgot)forgot.hidden=false;password.hidden=false;password.required=true;document.getElementById('return-sign-in').hidden=true;document.getElementById('login-email').hidden=false;email.required=true;password.removeAttribute('minlength');document.getElementById('password-label').textContent='Password';button.textContent='Sign in to GalviChart';status.textContent=message;}
@@ -140,6 +197,6 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
     }
-    return new Response(request.method === 'HEAD' ? null : (url.pathname === '/access' ? ACCESS_HTML : QA_RUNTIME_HTML), { status: 200, headers: SECURITY_HEADERS });
+    return new Response(request.method === 'HEAD' ? null : (url.pathname === '/new-user' ? NEW_USER_HTML : url.pathname === '/access' ? ACCESS_HTML : QA_RUNTIME_HTML), { status: 200, headers: SECURITY_HEADERS });
   }
 };

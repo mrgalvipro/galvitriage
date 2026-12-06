@@ -249,7 +249,7 @@ export async function requestFirstCustomerAccount(env,input){
   return {status:'accepted'};
 }
 
-async function redeemFirstCustomerAccount(env,invite,password){
+async function redeemFirstCustomerAccount(env,invite,password,replacePassword){
   const canonical=await canonicalForBmr(env.DB,invite.bmr_id);
   const bound=await first(env.DB,`SELECT 1 AS bound FROM (${operatingSessionLineage}) WHERE legacy_session=? AND bmr_id=? LIMIT 1`,invite.legacy_session_id,invite.bmr_id);
   const email=lower(canonical.email);
@@ -258,8 +258,14 @@ async function redeemFirstCustomerAccount(env,invite,password){
   const ts=now(),prior=await resolveAccount(env.DB,invite,canonical);
   if(prior.account){
     const account=prior.account;
+    if(replacePassword===true){
+      await redeemCustomerPasswordReset(env,{...invite,source_entity_id:account.account_id},password);
+      return {account_setup:true};
+    }
     if(account.status==='disabled'||(account.locked_until&&Date.parse(account.locked_until)>Date.now()))
       throw new GVError('GV_CUSTOMER_LOGIN_LOCKED','Account verification is unavailable. Try again later.',429);
+    if(replacePassword===false)
+      throw new GVError('GV_CUSTOMER_SETUP_EXISTING_ACCOUNT','An account already exists for this verified email.',409);
     if(!await verifyPassword(password,account)){
       const attempts=Number(account.failed_attempts||0)+1;
       const locked=attempts>=MAX_FAILED_ATTEMPTS?new Date(Date.now()+LOCK_MS).toISOString():null;
@@ -370,7 +376,7 @@ export async function activateCustomerAccess(env,ctx,input){
     if(raw.startsWith('gvn1_')){
       if(ctx.environment!=='qa'||invite.created_by_actor_type!=='customer_onboarding')
         throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This setup link is invalid or expired.',401);
-      return redeemFirstCustomerAccount(env,invite,input?.password);
+      return redeemFirstCustomerAccount(env,invite,input?.password,input?.replace_existing_password);
     }
     if(raw.startsWith('gvp1_')){
       if(invite.created_by_actor_type!=='customer')throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This password reset link is invalid or expired.',401);
