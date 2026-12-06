@@ -62,9 +62,14 @@ export default {async fetch(request,env,executionContext){
         return wrap(success(ctx,await firstCustomerAccountStatus(env,await jsonBody(request)),200,'ok'));
       if(path==='/api/v1/day7/customer-access/account-setup'){
         const input=await jsonBody(request);
-        const delivery=requestFirstCustomerAccount(env,input).catch(()=>console.warn('QA account setup request failed'));
-        if(executionContext?.waitUntil)executionContext.waitUntil(delivery);
-        else await delivery;
+        if(env.GALVICHART_RESET_MAIL){
+          const delivery=await env.GALVICHART_RESET_MAIL.fetch('https://galvivault-day8-qa.mrgalvipro.workers.dev/api/v1/internal/qa/account-setup-mail',{
+            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:input?.session_id})
+          });
+          if(delivery.status!==204)throw new GVError('GV_EMAIL_UNAVAILABLE','QA account setup email is unavailable.',503);
+        }else{
+          await requestFirstCustomerAccount(env,input);
+        }
         return wrap(success(ctx,{message:'Check your inbox for the GalviCare setup link.'},202,'accepted'));
       }
     }

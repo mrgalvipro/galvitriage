@@ -1,4 +1,4 @@
-import { requestCustomerPasswordReset } from './domain/day7-customer-access-service.js';
+import { requestCustomerPasswordReset, requestFirstCustomerAccount } from './domain/day7-customer-access-service.js';
 import { gmailConfigured } from './domain/gmail-patient-notification.js';
 import day8Worker from './day8-day7-entry.js';
 import { GVError, context, failure, headers, jsonBody, requireRuntime, success } from './day5-common.js';
@@ -170,10 +170,12 @@ export default {async fetch(request,env,executionContext){
   const url=new URL(request.url),path=url.pathname.replace(/\/+$/,'')||'/',ctx=context(request,env),shot=path.match(SHOT),apply=path.match(APPLY),commercialReassess=path.match(COMMERCIAL_REASSESS);
   try{
     requireRuntime(env,ctx);
-    if(path==='/api/v1/internal/qa/password-reset-mail'){
+    if(path==='/api/v1/internal/qa/password-reset-mail'||path==='/api/v1/internal/qa/account-setup-mail'){
       if(ctx.environment!=='qa'||request.method!=='POST'||ctx.origin)throw new GVError('GV_NOT_FOUND','Route unavailable.',404);
       if(!gmailConfigured(env))throw new GVError('GV_EMAIL_UNAVAILABLE','QA mail delivery is unavailable.',503);
-      await requestCustomerPasswordReset(env,await jsonBody(request));
+      const input=await jsonBody(request);
+      if(path.endsWith('/account-setup-mail'))await requestFirstCustomerAccount(env,input);
+      else await requestCustomerPasswordReset(env,input);
       return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
     }
     if(request.method==='OPTIONS'&&path.startsWith('/api/v1/operator/'))return new Response(null,{status:204,headers:headers(ctx)});
