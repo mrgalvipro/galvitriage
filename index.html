@@ -2753,7 +2753,7 @@ function mountFounderReturn(inputForm) {
     + '<details><summary>Forgot your Pre-Founder password?</summary>'
     + '<p>For Founder return access, open your original signed-in Founder tab and choose Refresh Return Password.</p>'
     + '<p>For help restoring your Pre-Founder record, <a href="mailto:galvipro@gmail.com?subject=GalviChart%20access%20help">contact GalviCare support</a>. Do not send your password.</p></details>';
-  function installStyle(){if(document.getElementById('day7-returning-patient-style'))return;const s=document.createElement('style');s.id='day7-returning-patient-style';s.textContent='.day7-return-login{margin:16px auto 2px;text-align:center}.day7-return-login button{margin:0 auto}.day7-return-panel{display:none;max-width:520px;margin:14px auto 0;padding:14px;border:1px solid #dbe5ee;border-radius:12px;background:#f8fbff;text-align:left}.day7-return-panel.active{display:block}.day7-return-panel input{width:100%;box-sizing:border-box;margin:5px 0 10px}.day7-return-status{font-size:13px;line-height:1.45;color:#475569;margin-top:10px}.day7-return-status.error{color:#991b1b}.day7-return-intro{font-size:13px;color:#475569;line-height:1.45}';document.head.appendChild(s)}
+  function installStyle(){if(document.getElementById('day7-returning-patient-style'))return;const s=document.createElement('style');s.id='day7-returning-patient-style';s.textContent='.day7-return-login{margin:16px auto 2px;text-align:center}.day7-return-login button{margin:0 auto}.day7-return-panel{display:none;max-width:520px;margin:14px auto 0;padding:14px;border:1px solid #dbe5ee;border-radius:12px;background:#f8fbff;text-align:left}.day7-return-panel.active{display:block}.day7-return-panel input{width:100%;box-sizing:border-box;margin:5px 0 10px}.day7-return-status{font-size:13px;line-height:1.45;color:#475569;margin-top:10px}.day7-return-status.day7-return-error{color:#991b1b;display:block}.day7-return-intro{font-size:13px;color:#475569;line-height:1.45}';document.head.appendChild(s)}
   installStyle();
   const operating=document.createElement('div');
   operating.className='day7-return-login';
@@ -2778,7 +2778,7 @@ function mountFounderReturn(inputForm) {
   async function runOperatingLogin(){
     if(signIn.disabled)return;
     signIn.disabled=true;
-    status.classList.remove('error');
+    status.classList.remove('day7-return-error');
     status.textContent='Signing in to GalviCare…';
     try{
       const result=await api('/api/v1/day7/customer-access/login',{method:'POST',body:{email:email.value,password:password.value,resume_intake:true}});
@@ -2810,7 +2810,7 @@ function mountFounderReturn(inputForm) {
       operating.querySelector('[data-day7-login-fields]').hidden=true;
       status.textContent='Your GalviChart is open.';
     }catch(error){
-      status.classList.add('error');
+      status.classList.add('day7-return-error');
       status.textContent=error.message;
     }finally{signIn.disabled=false;}
   }

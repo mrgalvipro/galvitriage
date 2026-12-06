@@ -29,3 +29,8 @@ test('production sign-in POST resumes the verified GalviVitals intake',async()=>
   assert.equal(storage.galvicare_activation_intake,'gt_fixture');
   assert.deepEqual(destinations,['/galvitriage/?onboarding=1']);
 });
+
+test('failed sign-in uses a visible, panel-specific error style',()=>{
+  assert.match(panel,/status\.classList\.add\('day7-return-error'\)/);
+  assert.doesNotMatch(panel,/status\.classList\.add\('error'\)/);
+});
