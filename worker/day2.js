@@ -440,10 +440,14 @@ async function getFounder(db, founderId) {
 async function getFounderByEmail(db, normalizedEmail) {
   return first(
     db,
-    `SELECT founder_id, first_name, last_name, email, normalized_email, phone,
+    `SELECT founder_id, first_name, last_name, email,
+            COALESCE(NULLIF(normalized_email,''),lower(trim(email))) AS normalized_email, phone,
             consent_status, status, record_version, profile_json, created_at, updated_at
-     FROM gv1_founders WHERE normalized_email = ?`,
-    normalizedEmail
+     FROM gv1_founders
+     WHERE normalized_email = ?
+        OR ((normalized_email IS NULL OR normalized_email='') AND lower(trim(email)) = ?)
+     ORDER BY CASE WHEN normalized_email = ? THEN 0 ELSE 1 END LIMIT 1`,
+    normalizedEmail, normalizedEmail, normalizedEmail
   );
 }
 

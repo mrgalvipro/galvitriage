@@ -700,8 +700,6 @@ async function requireQaAccountSetup(sessionId){
   const session={session_id:sessionId};
   const active=async()=>(await request(path+'account-setup-status',session))?.activated===true;
   if(await active())return;
-  const prepared=await request(path+'account-setup-prepare',session);
-  if(prepared?.activated===true)return;
   const form=document.getElementById('assessmentForm');
   const panel=document.createElement('section');
   panel.className='panel';
@@ -713,6 +711,8 @@ async function requireQaAccountSetup(sessionId){
   send.onclick=async()=>{
     send.disabled=true;
     try{
+      const prepared=await request(path+'account-setup-prepare',session);
+      if(prepared?.activated===true)return;
       const delivery=await request(path+'account-setup',session);
       message.textContent=delivery.message;
     }catch(error){message.textContent=error.message;}
