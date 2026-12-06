@@ -104,9 +104,9 @@ export async function prepareQaAccountContinuity(env, ctx, sessionId) {
   if (bound?.bmr_id) return true;
   const intake = await db.prepare(`SELECT f.email,f.first_name,f.last_name,f.consent_status,
     v.venture_name,v.stage,v.industry,v.revenue_range
-    FROM sessions s JOIN founders f ON f.session_id=s.session_id
-    JOIN ventures v ON v.session_id=s.session_id
-    WHERE s.session_id=? ORDER BY f.updated_at DESC,v.updated_at DESC LIMIT 1`).bind(sessionId).first();
+    FROM sessions s JOIN ventures v ON v.session_id=s.session_id
+    JOIN founders f ON f.founder_id=v.founder_id
+    WHERE s.session_id=? ORDER BY v.updated_at DESC,v.created_at DESC LIMIT 1`).bind(sessionId).first();
   if (!intake?.email || !intake?.venture_name || !['accepted','granted','approved'].includes(text(intake.consent_status).toLowerCase())) return false;
   await attachCanonicalContinuity(env, ctx, {
     session_id: sessionId,

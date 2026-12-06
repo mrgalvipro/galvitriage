@@ -8,6 +8,7 @@ on:
     paths:
       - index.html
       - worker/day7-customer-entry.js
+      - worker/day9-galvicare-continuity.js
       - worker/day8-commercial-entry.js
       - worker/domain/day7-customer-access-service.js
       - worker/domain/gmail-patient-notification.js
