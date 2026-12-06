@@ -96,13 +96,70 @@ function mountFounderReturn(inputForm) {
     + '<details><summary>Forgot your Pre-Founder password?</summary>'
     + '<p>For Founder return access, open your original signed-in Founder tab and choose Refresh Return Password.</p>'
     + '<p>For help restoring your Pre-Founder record, <a href="mailto:galvipro@gmail.com?subject=GalviChart%20access%20help">contact GalviCare support</a>. Do not send your password.</p></details>';
-  const operating = document.createElement('section');
-  operating.className = 'inclusions';
-  operating.setAttribute('aria-label','Returning Business Owner');
-  operating.innerHTML = '<strong>Returning Business Owner</strong>'
-    + '<p><a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access" target="_blank" rel="noopener noreferrer">Sign in to GalviChart</a>'
-    + ' · <a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access?forgot=1" target="_blank" rel="noopener noreferrer">Forgot password?</a></p>';
-  inputForm.before(operating,panel);
+  function installStyle(){if(document.getElementById('day7-returning-patient-style'))return;const s=document.createElement('style');s.id='day7-returning-patient-style';s.textContent='.day7-return-login{margin:16px auto 2px;text-align:center}.day7-return-login button{margin:0 auto}.day7-return-panel{display:none;max-width:520px;margin:14px auto 0;padding:14px;border:1px solid #dbe5ee;border-radius:12px;background:#f8fbff;text-align:left}.day7-return-panel.active{display:block}.day7-return-panel input{width:100%;box-sizing:border-box;margin:5px 0 10px}.day7-return-status{font-size:13px;line-height:1.45;color:#475569;margin-top:10px}.day7-return-status.error{color:#991b1b}.day7-return-intro{font-size:13px;color:#475569;line-height:1.45}';document.head.appendChild(s)}
+  installStyle();
+  const operating=document.createElement('div');
+  operating.className='day7-return-login';
+  operating.dataset.day7ReturnLogin='1';
+  operating.innerHTML='<button type="button" class="secondary-button" data-day7-login-toggle aria-expanded="false">Returning Patient? Log in to GalviCare</button>'
+    + '<div class="day7-return-panel" data-day7-login-panel><p class="day7-return-intro"><strong>Returning care access</strong><br>Log in to view the GalviChart update or treatment item your Business Physician has waiting. If no care item is waiting, begin a new GalviTriage visit below.</p>'
+    + '<div data-day7-login-fields><label>Email<input type="email" autocomplete="username" data-day7-login-email></label>'
+    + '<label>Password<input type="password" autocomplete="current-password" data-day7-login-password></label>'
+    + '<button type="button" data-day7-login-submit>Log in &amp; View GalviChart</button> <a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access?forgot=1" target="_blank" rel="noopener noreferrer">Forgot password?</a></div>'
+    + '<p class="day7-return-status" data-day7-return-status aria-live="polite"></p><div data-day7-return-chart></div></div>';
+  const about=inputForm.querySelector('.panel');
+  const consent=[...(about?.querySelectorAll('label')||[])].find(label=>label.querySelector('input[name="consent"]'));
+  if(consent)consent.insertAdjacentElement('afterend',operating);
+  else inputForm.prepend(operating);
+  const toggle=operating.querySelector('[data-day7-login-toggle]');
+  const loginPanel=operating.querySelector('[data-day7-login-panel]');
+  const email=operating.querySelector('[data-day7-login-email]');
+  const password=operating.querySelector('[data-day7-login-password]');
+  const signIn=operating.querySelector('[data-day7-login-submit]');
+  const status=operating.querySelector('[data-day7-return-status]');
+  toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(loginPanel.classList.toggle('active')));
+  async function runOperatingLogin(){
+    if(signIn.disabled)return;
+    signIn.disabled=true;
+    status.classList.remove('error');
+    status.textContent='Signing in to GalviCare…';
+    try{
+      const result=await api('/api/v1/day7/customer-access/login',{method:'POST',body:{email:email.value,password:password.value,resume_intake:true}});
+      const data=result.data;
+      password.value='';
+      if(data?.resume_onboarding===true&&isValidGalviCareSessionId(data.legacy_session_id)){
+        sessionStorage.setItem('galvicare_activation_intake',data.legacy_session_id);
+        location.replace(location.pathname+'?onboarding=1');
+        return;
+      }
+      if(data?.galvichart_open_allowed!==true||!data.access_token)throw Error('Your GalviCare record is unavailable.');
+      const response=await fetch(GALVICARE_INTAKE_ENDPOINT+'/access/chart',{
+        method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-Galvi-Customer-Access':data.access_token},body:'{}'
+      });
+      const chart=(await response.json()).data;
+      if(!response.ok||chart?.activated!==true||chart.principal_id!==data.principal_id||chart.bmr_id!==data.bmr_id)
+        throw Error('Your GalviChart is unavailable.');
+      const view=operating.querySelector('[data-day7-return-chart]');
+      view.replaceChildren();
+      const append=(root,tag,value)=>{const node=document.createElement(tag);node.textContent=value;root.append(node);return node;};
+      append(view,'h2','Your Business Health Record');
+      for(const [heading,values] of Object.entries(chart.sections||{})){
+        const section=append(view,'section','');
+        append(section,'h3',heading);
+        for(const [label,value] of Object.entries(values||{})){
+          if(value!==null&&typeof value!=='object')append(section,'p',label+': '+String(value));
+        }
+      }
+      operating.querySelector('[data-day7-login-fields]').hidden=true;
+      status.textContent='Your GalviChart is open.';
+    }catch(error){
+      status.classList.add('error');
+      status.textContent=error.message;
+    }finally{signIn.disabled=false;}
+  }
+  signIn.onclick=runOperatingLogin;
+  password.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();void runOperatingLogin();}});
+  inputForm.before(panel);
   const form = panel.querySelector('form');
   const button = form.querySelector('button');
   const message = form.querySelector('[role="status"]');

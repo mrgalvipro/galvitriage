@@ -6,11 +6,13 @@ import vm from 'node:vm';
 
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const panel=html.slice(html.indexOf("  const operating=document.createElement('div');"),html.indexOf('  inputForm.before(panel);'));
+const adapter=readFileSync(new URL('../day1-prefounder-customer.js',import.meta.url),'utf8');
 test('production login uses the approved inline panel and places it beneath consent',()=>{
   assert.match(panel,/Returning Patient\? Log in to GalviCare/);
   assert.match(panel,/class="day7-return-panel"/);
   assert.match(panel,/consent\.insertAdjacentElement\('afterend',operating\)/);
   assert.doesNotMatch(panel,/<iframe|access\?inline/);
+  assert.ok(adapter.includes(panel), 'Workers asset and public GalviTriage must use identical login code');
 });
 test('production sign-in POST resumes the verified GalviVitals intake',async()=>{
   const source=panel.slice(panel.indexOf('  async function runOperatingLogin'),panel.indexOf('  signIn.onclick'));
