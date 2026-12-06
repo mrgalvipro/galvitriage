@@ -98,7 +98,11 @@ if(recovery&&!token){
 }
 if(token.startsWith('gvp1_')||token.startsWith('gvn1_')){
   document.getElementById('password-label').textContent='New password (at least 12 characters)';
-  password.autocomplete='new-password';button.textContent=token.startsWith('gvn1_')?'Create account':'Reset password';
+  password.autocomplete='new-password';button.textContent=token.startsWith('gvn1_')?'Verify account':'Reset password';
+  if(token.startsWith('gvn1_')){
+    document.getElementById('password-label').textContent='Enter your existing password, or create one if this is your first login';
+    document.getElementById('forgot-password').hidden=false;
+  }
 }
 async function post(path,body,headers={}){const r=await fetch(base+path,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});const p=await r.json();if(!r.ok||p.success!==true)throw Object.assign(Error(p.error?.message||'Unable to verify this record.'),{code:p.error?.code});return p;}
 function append(parent,tag,value){const e=document.createElement(tag);e.textContent=value;parent.appendChild(e);return e;}

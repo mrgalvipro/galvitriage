@@ -1064,6 +1064,7 @@ assessmentForm.addEventListener('submit', async function(e){
     scoredAnswers[q.key] = Number(data.get(q.key));
   });
 
+  if(qaAccountSetupRequired())startNewGalviCareAssessment();
   const payload = buildPayload(data, scoredAnswers);
 
   try {

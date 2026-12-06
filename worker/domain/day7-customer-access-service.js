@@ -229,16 +229,16 @@ export async function requestFirstCustomerAccount(env,input){
   const email=lower(canonical.email);
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return {status:'unavailable'};
   const prior=await resolveAccount(env.DB,{principal_id:canonical.founder_id},canonical);
-  if(prior.account)return {status:prior.account.status==='active'?'already_active':'unavailable'};
+  if(prior.account?.status==='disabled')return {status:'unavailable'};
   const raw=randomToken('gvn1_'),inviteHash=await hash(INVITE_SCOPE,raw),ts=now();
   const verifiedAddressHash=await hash('day7:account-setup:email',email);
   const inserted=await env.DB.prepare(`INSERT INTO gv1_customer_login_invites
     (invite_hash,principal_id,bmr_id,legacy_session_id,source_type,source_entity_id,client_request_id,created_by_actor_type,created_by_actor_id,expires_at,created_at)
     SELECT ?,?,?,?,?,?,?,'customer_onboarding',?,?,?
     WHERE NOT EXISTS (SELECT 1 FROM gv1_customer_login_invites WHERE principal_id=?
-      AND created_by_actor_type='customer_onboarding' AND revoked_at IS NULL AND created_at>?)`)
+      AND legacy_session_id=? AND created_by_actor_type='customer_onboarding' AND revoked_at IS NULL AND created_at>?)`)
     .bind(inviteHash,canonical.founder_id,canonical.bmr_id,sid,PRODUCT,verifiedAddressHash,
-      newId('onboard'),canonical.founder_id,isoAfter(30*60*1000),ts,canonical.founder_id,isoAfter(-5*60*1000)).run();
+      newId('onboard'),canonical.founder_id,isoAfter(30*60*1000),ts,canonical.founder_id,sid,isoAfter(-5*60*1000)).run();
   if(inserted.meta?.changes!==1)return {status:'recent_request'};
   const notification=await sendPatientAccessEmail(env,email,customerUrl(env,raw));
   if(notification?.status!=='accepted'){
@@ -255,7 +255,31 @@ async function redeemFirstCustomerAccount(env,invite,password){
   const email=lower(canonical.email);
   if(!bound||canonical.founder_id!==invite.principal_id||!email||
     invite.source_entity_id!==await hash('day7:account-setup:email',email))throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This account setup link is invalid or expired.',401);
-  const credential=await encodePassword(password),accountId=newId('gca'),ts=now();
+  const ts=now(),prior=await resolveAccount(env.DB,invite,canonical);
+  if(prior.account){
+    const account=prior.account;
+    if(account.status==='disabled'||(account.locked_until&&Date.parse(account.locked_until)>Date.now()))
+      throw new GVError('GV_CUSTOMER_LOGIN_LOCKED','Account verification is unavailable. Try again later.',429);
+    if(!await verifyPassword(password,account)){
+      const attempts=Number(account.failed_attempts||0)+1;
+      const locked=attempts>=MAX_FAILED_ATTEMPTS?new Date(Date.now()+LOCK_MS).toISOString():null;
+      await env.DB.prepare(`UPDATE gv1_customer_accounts SET failed_attempts=?,locked_until=?,status=?,updated_at=? WHERE account_id=?`)
+        .bind(attempts,locked,locked?'locked':'active',ts,account.account_id).run();
+      throw new GVError('GV_CUSTOMER_LOGIN_FAILED','Enter your existing GalviCare password or use Forgot password.',401);
+    }
+    const results=await env.DB.batch([
+      env.DB.prepare(`UPDATE gv1_customer_accounts SET failed_attempts=0,locked_until=NULL,status='active',updated_at=?
+        WHERE account_id=? AND status<>'disabled'`).bind(ts,account.account_id),
+      env.DB.prepare(`UPDATE gv1_customer_login_invites SET consumed_at=?
+        WHERE invite_hash=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>?
+        AND EXISTS (SELECT 1 FROM gv1_customer_accounts WHERE account_id=? AND status='active')`)
+        .bind(ts,invite.invite_hash,ts,account.account_id)
+    ]);
+    if(results[1]?.meta?.changes!==1)
+      throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This setup link cannot be reused.',401);
+    return {account_setup:true};
+  }
+  const credential=await encodePassword(password),accountId=newId('gca');
   const results=await env.DB.batch([
     env.DB.prepare(`INSERT INTO gv1_customer_accounts
       (account_id,principal_id,email_normalized,password_salt,password_hash,password_iterations,password_version,status,failed_attempts,created_at,updated_at)
@@ -278,8 +302,12 @@ export async function firstCustomerAccountStatus(env,input){
   const matches=await all(env.DB,`SELECT DISTINCT bmr_id FROM (${operatingSessionLineage}) WHERE legacy_session=? LIMIT 2`,sid);
   if(matches.length!==1)return {activated:false};
   const canonical=await canonicalForBmr(env.DB,matches[0].bmr_id);
-  const account=await first(env.DB,`SELECT 1 AS active FROM gv1_customer_accounts
-    WHERE principal_id=? AND email_normalized=? AND status='active' LIMIT 1`,canonical.founder_id,lower(canonical.email));
+  const account=await first(env.DB,`SELECT 1 AS active FROM gv1_customer_accounts a
+    JOIN gv1_customer_login_invites i ON i.principal_id=a.principal_id
+    WHERE a.principal_id=? AND a.email_normalized=? AND a.status='active'
+      AND i.bmr_id=? AND i.legacy_session_id=? AND i.created_by_actor_type='customer_onboarding'
+      AND i.consumed_at IS NOT NULL AND i.revoked_at IS NULL LIMIT 1`,
+    canonical.founder_id,lower(canonical.email),canonical.bmr_id,sid);
   return {activated:Boolean(account)};
 }
 
