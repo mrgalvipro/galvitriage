@@ -96,6 +96,26 @@ async function attachCanonicalContinuity(env, ctx, payload) {
   return response;
 }
 
+export async function prepareQaAccountContinuity(env, ctx, sessionId) {
+  if (env.ENVIRONMENT !== 'qa' || typeof sessionId !== 'string' || !/^gt_[A-Za-z0-9_-]{5,92}$/.test(sessionId)) return false;
+  const db = env.DB;
+  const bound = await db.prepare(`SELECT bmr_id FROM gv1_assessment_sessions
+    WHERE source='galvicare' AND client_session_key=?`).bind(`galvicare:${sessionId}`).first();
+  if (bound?.bmr_id) return true;
+  const intake = await db.prepare(`SELECT f.email,f.first_name,f.last_name,f.consent_status,
+    v.venture_name,v.stage,v.industry,v.revenue_range
+    FROM sessions s JOIN founders f ON f.session_id=s.session_id
+    JOIN ventures v ON v.session_id=s.session_id
+    WHERE s.session_id=? ORDER BY f.updated_at DESC,v.updated_at DESC LIMIT 1`).bind(sessionId).first();
+  if (!intake?.email || !intake?.venture_name || !['accepted','granted','approved'].includes(text(intake.consent_status).toLowerCase())) return false;
+  await attachCanonicalContinuity(env, ctx, {
+    session_id: sessionId,
+    founder: {email:intake.email,first_name:intake.first_name,last_name:intake.last_name,consent:true},
+    venture: intake
+  });
+  return true;
+}
+
 export default {
   async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') return day7dWorker.fetch(request, env, ctx);

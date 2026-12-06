@@ -1,4 +1,5 @@
 import day7Worker from './day7-entry.js';
+import { prepareQaAccountContinuity } from './day9-galvicare-continuity.js';
 import { GVError, context, failure, headers, requireRuntime, jsonBody, success, hash } from './day5-common.js';
 import { activateCustomerAccess, loginCustomerAccess, requestCustomerPasswordReset, requestFirstCustomerAccount, firstCustomerAccountStatus, customerAccessReadiness } from './domain/day7-customer-access-service.js';
 
@@ -60,6 +61,12 @@ export default {async fetch(request,env,executionContext){
     if(ctx.environment==='qa'&&request.method==='POST'){
       if(path==='/api/v1/day7/customer-access/account-setup-status')
         return wrap(success(ctx,await firstCustomerAccountStatus(env,await jsonBody(request)),200,'ok'));
+      if(path==='/api/v1/day7/customer-access/account-setup-prepare'){
+        const input=await jsonBody(request);
+        if(!await prepareQaAccountContinuity(env,executionContext,input?.session_id))
+          throw new GVError('GV_LINEAGE_REQUIRED','GalviCare needs a submitted GalviTriage with a business and email address before account setup.',409);
+        return wrap(success(ctx,await firstCustomerAccountStatus(env,input),200,'ok'));
+      }
       if(path==='/api/v1/day7/customer-access/account-setup'){
         const input=await jsonBody(request);
         if(typeof input?.session_id!=='string'||!/^gt_[A-Za-z0-9_-]{5,92}$/.test(input.session_id))
