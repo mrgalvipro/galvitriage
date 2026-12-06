@@ -1005,49 +1005,6 @@ const assessmentForm=document.getElementById('assessmentForm');
 assessmentForm.addEventListener('input',function(event){markTriageStarted(event.target&&event.target.name?event.target.name:'form_input');},{once:true});
 assessmentForm.addEventListener('change',function(){const formData=new FormData(assessmentForm); const answeredQuestions=questions.filter(q=>formData.get(q.key)).length; if(answeredQuestions===questions.length)trackGalviEvent('galvitriage_questions_completed',{journey_step:'questions_completed'});});
 const organizationStage = assessmentForm.elements.namedItem('organization_stage');
-async function offerFirstAccountSetup(sessionId){
-  const base=new URL(GALVICARE_INTAKE_ENDPOINT);
-  if(base.hostname!=='galvicare-0-5-production.mrgalvipro.workers.dev')return;
-  const panel=document.createElement('section');
-  panel.className='panel';
-  panel.tabIndex=-1;
-  const heading=document.createElement('h2');
-  heading.textContent='Set up your GalviCare account';
-  const message=document.createElement('p');
-  message.setAttribute('role','status');
-  message.textContent='Verify your intake email to create a password and return to GalviCare later.';
-  const email=document.createElement('button');
-  email.type='button';
-  email.textContent='Email me a setup link';
-  const proceed=document.createElement('button');
-  proceed.type='button';
-  proceed.textContent='Continue to GalviVitals';
-  panel.append(heading,message,email,proceed);
-  assessmentForm.after(panel);
-  assessmentForm.hidden=true;
-  panel.focus();
-  await new Promise(resolve=>{
-    email.onclick=async()=>{
-      email.disabled=true;
-      try{
-        const response=await fetch(new URL('/api/v1/day7/customer-access/account-setup',base),{
-          method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:sessionId})
-        });
-        if(response.status!==202)throw Error('Unable to request an account setup link. Try again.');
-        message.textContent='Check your inbox. After creating your password, return here and continue to GalviVitals.';
-      }catch{
-        message.textContent='Unable to request an account setup link. Try again or continue to GalviVitals.';
-        email.disabled=false;
-      }
-    };
-    proceed.onclick=()=>{
-      panel.remove();
-      assessmentForm.hidden=false;
-      resolve();
-    };
-  });
-}
-
 assessmentForm.addEventListener('submit', async function(e){
   e.preventDefault();
   const form = e.target;
@@ -1108,14 +1065,8 @@ assessmentForm.addEventListener('submit', async function(e){
       if(workerScore){workerScore.session_id=workerSessionId;cacheGalviScoreResult(workerScore);}
       return workerSessionId;
     };
-    if(new URL(GALVICARE_INTAKE_ENDPOINT).hostname==='galvicare-0-5-production.mrgalvipro.workers.dev'){
-      const workerResult=await submitToGalviCareWorker(payload);
-      await offerFirstAccountSetup(cacheWorkerScore(workerResult));
-      renderVitals();
-    }else{
-      renderVitals();
-      submitToGalviCareWorker(payload).then(cacheWorkerScore).catch(err=>showGalviCareErrorCard(err, canonicalSessionId));
-    }
+    renderVitals();
+    submitToGalviCareWorker(payload).then(cacheWorkerScore).catch(err=>showGalviCareErrorCard(err, canonicalSessionId));
   } catch (err) {
     console.error('GalviCare browser result failed.', err);
     showGalviCareErrorCard(err, payload.session.session_id);
@@ -2726,8 +2677,8 @@ function mountFounderReturn(inputForm) {
     + '<p>For help restoring your Pre-Founder record, <a href="mailto:galvipro@gmail.com?subject=GalviChart%20access%20help">contact GalviCare support</a>. Do not send your password.</p></details>';
   const operating = document.createElement('section');
   operating.className = 'inclusions';
-  operating.setAttribute('aria-label','Returning operating-business account');
-  operating.innerHTML = '<strong>Returning operating-business customer?</strong>'
+  operating.setAttribute('aria-label','Returning Business Owner');
+  operating.innerHTML = '<strong>Returning Business Owner</strong>'
     + '<p><a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access" target="_blank" rel="noopener noreferrer">Sign in to GalviChart</a>'
     + ' · <a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access?forgot=1" target="_blank" rel="noopener noreferrer">Forgot password?</a></p>';
   inputForm.before(operating,panel);

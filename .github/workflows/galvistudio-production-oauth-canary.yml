@@ -64,7 +64,7 @@ jobs:
             console.log(JSON.stringify({visitor_attribution:acquisition}));
             const intake=await fetch(base+'/galvicare',{redirect:'error'});
             const intakeHtml=await intake.text();
-            if(!intake.ok||!intakeHtml.includes('Email me a setup link')||!intakeHtml.includes('Returning operating-business customer?'))throw Error('Production intake lacks account entry links');
+            if(!intake.ok||intakeHtml.includes('Email me a setup link')||!intakeHtml.includes('Returning Business Owner'))throw Error('Production intake lacks account entry links');
             const withoutRecipient={method:'POST',headers:{'Content-Type':'application/json'},body:'{}',redirect:'error'};
             for(const action of ['account-setup','forgot-password']){
               const request=await fetch(base+'/api/v1/day7/customer-access/'+action,withoutRecipient);

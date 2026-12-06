@@ -98,8 +98,8 @@ function mountFounderReturn(inputForm) {
     + '<p>For help restoring your Pre-Founder record, <a href="mailto:galvipro@gmail.com?subject=GalviChart%20access%20help">contact GalviCare support</a>. Do not send your password.</p></details>';
   const operating = document.createElement('section');
   operating.className = 'inclusions';
-  operating.setAttribute('aria-label','Returning operating-business account');
-  operating.innerHTML = '<strong>Returning operating-business customer?</strong>'
+  operating.setAttribute('aria-label','Returning Business Owner');
+  operating.innerHTML = '<strong>Returning Business Owner</strong>'
     + '<p><a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access" target="_blank" rel="noopener noreferrer">Sign in to GalviChart</a>'
     + ' · <a href="https://galvicare-0-5-production.mrgalvipro.workers.dev/access?forgot=1" target="_blank" rel="noopener noreferrer">Forgot password?</a></p>';
   inputForm.before(operating,panel);
