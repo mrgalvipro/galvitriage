@@ -1,0 +1,58 @@
+name: Assign production Test22 Customer Intelligence access
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/production-test22-customer360-assignment.yml]
+permissions:
+  contents: read
+concurrency:
+  group: galvicare-galvivault-production-promotion
+  cancel-in-progress: false
+jobs:
+  assign:
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify the operator and synthetic record and apply the scoped assignment
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          const record = 'bmr_de871f83a1c6457dab2010c73b2d4a85';
+          const now = new Date().toISOString();
+          const quote = value => "'" + value.replaceAll("'", "''") + "'";
+          function query(statement) {
+            const result = spawnSync('npx', ['--yes', 'wrangler@4.120.0', 'd1', 'execute', 'DB', '--remote', '--config', 'wrangler.production-galvivault.jsonc', '--command', statement, '--json'], {encoding: 'utf8'});
+            if (result.status !== 0) throw Error('Production D1 operation failed');
+            return JSON.parse(result.stdout)[0];
+          }
+          const scope = `FROM gv8_operator_credentials c
+            CROSS JOIN gv1_business_medical_records b
+            JOIN gv1_ventures v ON v.venture_id=b.venture_id
+            WHERE c.role='business_physician' AND c.status='active'
+              AND lower(trim(c.display_name))='mr. galvipro'
+              AND b.bmr_id=${quote(record)} AND lower(trim(v.venture_name))='galvitest2'`;
+          const match = query('SELECT count(*) AS total ' + scope).results[0].total;
+          if (match !== 1) throw Error('Expected one active Business Physician and the exact Test22 fixture');
+          const active = `g.operator_id=c.operator_id AND g.record_id=b.bmr_id
+            AND g.journey_path='operating' AND g.grant_kind='case_assignment'
+            AND g.revoked_at IS NULL AND g.expires_at IS NULL`;
+          const change = query(`INSERT INTO gv8_customer_360_grants
+            (grant_id,operator_id,journey_path,record_id,grant_kind,granted_by,granted_at,expires_at)
+            SELECT 'test22_' || lower(hex(randomblob(16))),c.operator_id,'operating',b.bmr_id,
+              'case_assignment','production_test22_launch_assignment',${quote(now)},NULL
+            ${scope} AND (SELECT count(*) FROM gv8_operator_credentials
+              WHERE role='business_physician' AND status='active' AND lower(trim(display_name))='mr. galvipro')=1
+              AND NOT EXISTS (SELECT 1 FROM gv8_customer_360_grants g WHERE ${active})`);
+          const count = query(`SELECT count(*) AS total ${scope}
+            AND EXISTS (SELECT 1 FROM gv8_customer_360_grants g WHERE ${active})`).results[0].total;
+          if (count !== 1) throw Error('Durable Test22 assignment could not be verified');
+          console.log(JSON.stringify({scoped_assignment_verified: true, assignments_added: change.meta.changes}));
+          NODE
