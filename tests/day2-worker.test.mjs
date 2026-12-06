@@ -156,10 +156,10 @@ test('Root legacy intake does not write to mocked D1 when Airtable credentials a
   try { res = await worker.fetch(req('/', payload({ action: undefined })), legacyRootEnv); } finally { console.error = originalConsoleError; }
   const legacyRoot = await json(res); assert.equal(res.status, 500); assert.match(legacyRoot.error, /AIRTABLE_BASE_ID/); assert.equal(legacyRootEnv.DB.sessions.size, 0);
 }));
-test('Browser Day 2 QA path renders GalviVitals before non-blocking Worker persistence', () => {
+test('Production GalviVitals waits for account setup', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   for (const forbidden of ['domainWeights','GALVISCORE_WEIGHTS','calculateDerivedScores','calculateGalviScore','normalizeFivePoint','mapRevenueRange','classifyGalviScore','buildGalviScoreDiagnosticFields']) assert.equal(html.includes(forbidden), false, `${forbidden} must not be browser-delivered`);
-  assert.equal(html.includes('showGalviCareErrorCard'), true); assert.equal(html.includes('retry-galvicare-worker'), false); assert.equal(html.includes('GalviCare could not prepare your Worker-based result.'), false); assert.ok(html.indexOf('displayResults(vitals);') < html.indexOf('submitToGalviCareWorker(payload).then'));
+  assert.equal(html.includes('showGalviCareErrorCard'), true); assert.equal(html.includes('retry-galvicare-worker'), false); assert.equal(html.includes('GalviCare could not prepare your Worker-based result.'), false); assert.match(html,/await submitToGalviCareWorker\(payload\)[\s\S]*await requireAccountSetup\(intakeId\)[\s\S]*renderVitals\(\)/);
 });
 test('Worker locks the exact Product Owner approved 20-question key/order/dimension mapping', () => {
   const source = readFileSync(new URL('../worker/worker.js', import.meta.url), 'utf8');
