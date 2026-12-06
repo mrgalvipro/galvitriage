@@ -97,7 +97,10 @@ jobs:
             grep -Fq 'Forgot password?' /tmp/recovery
             curl -fsS "$base/galvicare" -o /tmp/intake
             grep -Fq 'Returning Business Owner' /tmp/intake
-            ! grep -Fq 'Email me a setup link' /tmp/intake
+            grep -Fq 'Email me a setup link' /tmp/intake
+            curl -fsS "$base/new-user" -o /tmp/new-user
+            grep -Fq 'New User Creation' /tmp/new-user
+            curl -fsS -H 'Content-Type: application/json' --data '{}' "$base/api/v1/day7/customer-access/account-setup-status" | jq -e '.data.activated == false'
             test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data '{}' "$base/api/v1/day7/customer-access/forgot-password")" = 202
             test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data '{}' "$base/api/v1/day7/customer-access/account-setup")" = 202
             test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/access/canary/issue")" = 401

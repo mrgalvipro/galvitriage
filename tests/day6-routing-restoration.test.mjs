@@ -29,7 +29,7 @@ test('Day 6 refresh restoration reuses only stored and entitled downstream state
   assert.match(html, /available\.includes\('GalviShot'\)&&entitled\.includes\('GalviShot'\)[\s\S]*showIntegratedGalviShotResult/);
   assert.match(html, /available\.includes\('GalviSight'\)&&entitled\.includes\('GalviSight'\)[\s\S]*window\.showGalviSight/);
   assert.match(html, /available\.includes\('GalviPath'\)&&entitled\.includes\('GalviPath'\)[\s\S]*window\.showGalviPath/);
-  assert.doesNotMatch(html, /restoreGalviCareSession[\s\S]*startNewGalviCareAssessment\(/);
+  assert.doesNotMatch(html.slice(html.indexOf('async function restoreGalviCareSession'),html.indexOf("assessmentForm.addEventListener('submit'")), /restoreGalviCareSession[\s\S]*startNewGalviCareAssessment\(/);
 });
 
 test('Day 6 print rules are product scoped and never globally reveal hidden application states', () => {
@@ -97,7 +97,7 @@ test('Day 6 normal clean URL restores exactly GalviTriage presentation when no r
 test('Day 6 incomplete or unentitled existing session falls through without replacing the canonical session', () => {
   assert.match(html, /const entitled=Array\.isArray\(state\.entitled_products\)\?state\.entitled_products:\[\]/);
   assert.match(html, /return false;\s*\}\s*catch\(error\)/);
-  assert.doesNotMatch(html, /restoreGalviCareSession[\s\S]*startNewGalviCareAssessment\(/);
+  assert.doesNotMatch(html.slice(html.indexOf('async function restoreGalviCareSession'),html.indexOf("assessmentForm.addEventListener('submit'")), /restoreGalviCareSession[\s\S]*startNewGalviCareAssessment\(/);
 });
 
 test('Day 6 payment-return resolver failure displays standalone visible recovery and not Triage repair', () => {

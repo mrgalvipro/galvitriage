@@ -1,6 +1,6 @@
 import day7Worker from './day7-entry.js';
 import { GVError, context, failure, headers, requireRuntime, jsonBody, success, hash } from './day5-common.js';
-import { activateCustomerAccess, loginCustomerAccess, requestCustomerPasswordReset, requestFirstCustomerAccount, customerAccessReadiness } from './domain/day7-customer-access-service.js';
+import { activateCustomerAccess, loginCustomerAccess, requestCustomerPasswordReset, requestFirstCustomerAccount, firstCustomerAccountStatus, customerAccessReadiness } from './domain/day7-customer-access-service.js';
 
 export const DAY7_CUSTOMER_ACCESS_RUNTIME='galvicare_1_0_returning_customer_access_v2';
 const ACTIVATE='/api/v1/day7/customer-access/activate';
@@ -58,12 +58,16 @@ export default {async fetch(request,env,executionContext){
     if(ctx.origin&&!ctx.allowedOrigins.includes(ctx.origin))throw new GVError('GV_CORS_DENIED','The request origin is not allowed.',403);
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:headers(ctx)});
     if(path===READY&&request.method==='GET')return wrap(success(ctx,await customerAccessReadiness(env),200,'ok',{manual_repair:'NO'}));
-    if(path===SETUP&&request.method==='POST'&&ctx.environment==='production'){
-      const input=await jsonBody(request);
-      const delivery=requestFirstCustomerAccount(env,input).catch(()=>console.warn('GalviCare account setup request could not be completed'));
-      if(executionContext?.waitUntil)executionContext.waitUntil(delivery);
-      else await delivery;
-      return wrap(success(ctx,{message:'If account setup is available, check your inbox for a link. Existing customers can sign in or reset their password.'},202,'accepted'));
+    if(ctx.environment==='production'&&request.method==='POST'){
+      if(path===SETUP+'-status')return wrap(success(ctx,await firstCustomerAccountStatus(env,await jsonBody(request)),200,'ok'));
+      if(path===SETUP){
+        const input=await jsonBody(request);
+        if(!input?.session_id)return wrap(success(ctx,{message:'Submit GalviTriage before requesting account setup.'},202,'accepted'));
+        const result=await requestFirstCustomerAccount(env,input);
+        if(result.status==='unavailable')throw new GVError('GV_EMAIL_UNAVAILABLE','A setup email could not be sent. Confirm your GalviTriage email and try again.',503);
+        const message=result.status==='accepted'?'Check your inbox and spam folder for the setup link.':'A setup message was recently requested. Check your inbox and spam folder, or try again in five minutes.';
+        return wrap(success(ctx,{message},202,'accepted'));
+      }
     }
     if(path===RESET&&request.method==='POST'){
       const input=await jsonBody(request);

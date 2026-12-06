@@ -21,10 +21,7 @@ test('GalviVitals renders before non-blocking intake persistence', () => {
   const end = html.indexOf("document.getElementById('continue-to-galviscore')");
   assert.ok(start >= 0 && end > start, 'submit handler must be present');
   const submitHandler = html.slice(start, end);
-  assert.ok(submitHandler.indexOf('displayResults(vitals);') < submitHandler.indexOf('submitToGalviCareWorker(payload).then'), 'GalviVitals must render before Worker persistence begins');
-  assert.match(submitHandler, /submitToGalviCareWorker\(payload\)\.then[\s\S]*\.catch\(err=>showGalviCareErrorCard\(err, canonicalSessionId\)\)/);
-  assert.match(submitHandler, /renderVitals\(\);\s*submitToGalviCareWorker\(payload\)\.then/);
-  assert.doesNotMatch(submitHandler, /await submitToGalviCareWorker|offerFirstAccountSetup/);
+  assert.match(submitHandler,/await submitToGalviCareWorker\(payload\)[\s\S]*await requireAccountSetup\(intakeId\)[\s\S]*renderVitals\(\)/);
   const errorHandler = html.match(/function showGalviCareErrorCard[\s\S]*?function labelize/)?.[0];
   assert.ok(errorHandler, 'Worker warning handler must be present');
   assert.doesNotMatch(errorHandler, /innerHTML|retry-galvicare-worker|could not prepare your Worker-based result/);

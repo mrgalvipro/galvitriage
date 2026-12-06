@@ -237,39 +237,70 @@ export async function issueCustomerAccessInvite(env,ctx,identity,bmrId,key){
 
 export async function requestFirstCustomerAccount(env,input){
   const sid=clean(input?.session_id);
-  if(!/^gt_[A-Za-z0-9_-]{5,92}$/.test(sid)||!gmailConfigured(env))return;
-  const matches=await all(env.DB,`SELECT DISTINCT bmr_id FROM gv1_assessment_sessions
-    WHERE source='galvicare' AND client_session_key=? AND bmr_id IS NOT NULL LIMIT 2`,'galvicare:'+sid);
-  if(matches.length!==1)return;
+  if(!/^gt_[A-Za-z0-9_-]{5,92}$/.test(sid)||!gmailConfigured(env))return {status:'unavailable'};
+  const matches=await all(env.DB,`SELECT DISTINCT bmr_id FROM (${operatingSessionLineage}) WHERE legacy_session=? LIMIT 2`,sid);
+  if(matches.length!==1)return {status:'unavailable'};
   const canonical=await canonicalForBmr(env.DB,matches[0].bmr_id);
   const email=lower(canonical.email);
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return;
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return {status:'unavailable'};
   const prior=await resolveAccount(env.DB,{principal_id:canonical.founder_id},canonical);
-  if(prior.account)return;
+  if(prior.account?.status==='disabled')return {status:'unavailable'};
   const raw=randomToken('gvn1_'),inviteHash=await hash(INVITE_SCOPE,raw),ts=now();
   const verifiedAddressHash=await hash('day7:account-setup:email',email);
   const inserted=await env.DB.prepare(`INSERT INTO gv1_customer_login_invites
     (invite_hash,principal_id,bmr_id,legacy_session_id,source_type,source_entity_id,client_request_id,created_by_actor_type,created_by_actor_id,expires_at,created_at)
     SELECT ?,?,?,?,?,?,?,'customer_onboarding',?,?,?
     WHERE NOT EXISTS (SELECT 1 FROM gv1_customer_login_invites WHERE principal_id=?
-      AND created_by_actor_type='customer_onboarding' AND revoked_at IS NULL AND created_at>?)`)
+      AND legacy_session_id=? AND created_by_actor_type='customer_onboarding' AND revoked_at IS NULL AND created_at>?)`)
     .bind(inviteHash,canonical.founder_id,canonical.bmr_id,sid,PRODUCT,verifiedAddressHash,
-      newId('onboard'),canonical.founder_id,isoAfter(30*60*1000),ts,canonical.founder_id,isoAfter(-5*60*1000)).run();
-  if(inserted.meta?.changes!==1)return;
+      newId('onboard'),canonical.founder_id,isoAfter(30*60*1000),ts,canonical.founder_id,sid,isoAfter(-5*60*1000)).run();
+  if(inserted.meta?.changes!==1)return {status:'recent_request'};
   const notification=await sendPatientAccessEmail(env,email,customerUrl(env,raw));
   if(notification?.status!=='accepted'){
     await env.DB.prepare('UPDATE gv1_customer_login_invites SET revoked_at=? WHERE invite_hash=?').bind(now(),inviteHash).run();
+    console.warn('QA setup email provider rejected the request',{status:notification?.status,providerStatus:notification?.provider_status});
+    return {status:'unavailable'};
   }
+  return {status:'accepted'};
 }
 
-async function redeemFirstCustomerAccount(env,invite,password){
+async function redeemFirstCustomerAccount(env,invite,password,replacePassword){
   const canonical=await canonicalForBmr(env.DB,invite.bmr_id);
-  const bound=await first(env.DB,`SELECT 1 AS bound FROM gv1_assessment_sessions
-    WHERE source='galvicare' AND client_session_key=? AND bmr_id=? LIMIT 1`,'galvicare:'+invite.legacy_session_id,invite.bmr_id);
+  const bound=await first(env.DB,`SELECT 1 AS bound FROM (${operatingSessionLineage}) WHERE legacy_session=? AND bmr_id=? LIMIT 1`,invite.legacy_session_id,invite.bmr_id);
   const email=lower(canonical.email);
   if(!bound||canonical.founder_id!==invite.principal_id||!email||
     invite.source_entity_id!==await hash('day7:account-setup:email',email))throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This account setup link is invalid or expired.',401);
-  const credential=await encodePassword(password),accountId=newId('gca'),ts=now();
+  const ts=now(),prior=await resolveAccount(env.DB,invite,canonical);
+  if(prior.account){
+    const account=prior.account;
+    if(replacePassword===true){
+      await redeemCustomerPasswordReset(env,{...invite,source_entity_id:account.account_id},password);
+      return {account_setup:true,legacy_session_id:invite.legacy_session_id};
+    }
+    if(account.status==='disabled'||(account.locked_until&&Date.parse(account.locked_until)>Date.now()))
+      throw new GVError('GV_CUSTOMER_LOGIN_LOCKED','Account verification is unavailable. Try again later.',429);
+    if(replacePassword===false)
+      throw new GVError('GV_CUSTOMER_SETUP_EXISTING_ACCOUNT','An account already exists for this verified email.',409);
+    if(!await verifyPassword(password,account)){
+      const attempts=Number(account.failed_attempts||0)+1;
+      const locked=attempts>=MAX_FAILED_ATTEMPTS?new Date(Date.now()+LOCK_MS).toISOString():null;
+      await env.DB.prepare(`UPDATE gv1_customer_accounts SET failed_attempts=?,locked_until=?,status=?,updated_at=? WHERE account_id=?`)
+        .bind(attempts,locked,locked?'locked':'active',ts,account.account_id).run();
+      throw new GVError('GV_CUSTOMER_LOGIN_FAILED','Enter your existing GalviCare password or use Forgot password.',401);
+    }
+    const results=await env.DB.batch([
+      env.DB.prepare(`UPDATE gv1_customer_accounts SET failed_attempts=0,locked_until=NULL,status='active',updated_at=?
+        WHERE account_id=? AND status<>'disabled'`).bind(ts,account.account_id),
+      env.DB.prepare(`UPDATE gv1_customer_login_invites SET consumed_at=?
+        WHERE invite_hash=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>?
+        AND EXISTS (SELECT 1 FROM gv1_customer_accounts WHERE account_id=? AND status='active')`)
+        .bind(ts,invite.invite_hash,ts,account.account_id)
+    ]);
+    if(results[1]?.meta?.changes!==1)
+      throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This setup link cannot be reused.',401);
+    return {account_setup:true,legacy_session_id:invite.legacy_session_id};
+  }
+  const credential=await encodePassword(password),accountId=newId('gca');
   const results=await env.DB.batch([
     env.DB.prepare(`INSERT INTO gv1_customer_accounts
       (account_id,principal_id,email_normalized,password_salt,password_hash,password_iterations,password_version,status,failed_attempts,created_at,updated_at)
@@ -283,7 +314,22 @@ async function redeemFirstCustomerAccount(env,invite,password){
   ]);
   if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1)
     throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This setup link cannot be reused. If you have an account, sign in or reset your password.',401);
-  return {account_setup:true};
+  return {account_setup:true,legacy_session_id:invite.legacy_session_id};
+}
+
+export async function firstCustomerAccountStatus(env,input){
+  const sid=clean(input?.session_id);
+  if(!/^gt_[A-Za-z0-9_-]{5,92}$/.test(sid))return {activated:false};
+  const matches=await all(env.DB,`SELECT DISTINCT bmr_id FROM (${operatingSessionLineage}) WHERE legacy_session=? LIMIT 2`,sid);
+  if(matches.length!==1)return {activated:false};
+  const canonical=await canonicalForBmr(env.DB,matches[0].bmr_id);
+  const account=await first(env.DB,`SELECT 1 AS active FROM gv1_customer_accounts a
+    JOIN gv1_customer_login_invites i ON i.principal_id=a.principal_id
+    WHERE a.principal_id=? AND a.email_normalized=? AND a.status='active'
+      AND i.bmr_id=? AND i.legacy_session_id=? AND i.created_by_actor_type='customer_onboarding'
+      AND i.consumed_at IS NOT NULL AND i.revoked_at IS NULL LIMIT 1`,
+    canonical.founder_id,lower(canonical.email),canonical.bmr_id,sid);
+  return {activated:Boolean(account)};
 }
 
 export async function requestCustomerPasswordReset(env,input){
@@ -357,7 +403,7 @@ export async function activateCustomerAccess(env,ctx,input){
     if(!invite||invite.revoked_at||invite.consumed_at||Date.parse(invite.expires_at)<=Date.now())throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This GalviCare access invitation is invalid or expired.',401);
     if(raw.startsWith('gvn1_')){
       if(invite.created_by_actor_type!=='customer_onboarding')throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This setup link is invalid or expired.',401);
-      return await redeemFirstCustomerAccount(env,invite,input?.password);
+      return await redeemFirstCustomerAccount(env,invite,input?.password,input?.replace_existing_password);
     }
     if(raw.startsWith('gvp1_')){
       if(invite.created_by_actor_type!=='customer')throw new GVError('GV_CUSTOMER_ACCESS_INVITE_EXPIRED','This password reset link is invalid or expired.',401);
@@ -399,6 +445,27 @@ export async function activateCustomerAccess(env,ctx,input){
   }
 }
 
+async function verifiedUnpaidIntake(db,account){
+  const intake=await first(db,`SELECT bmr_id,legacy_session_id,source_entity_id
+    FROM gv1_customer_login_invites WHERE principal_id=? AND created_by_actor_type='customer_onboarding'
+      AND consumed_at IS NOT NULL AND revoked_at IS NULL
+    ORDER BY consumed_at DESC,created_at DESC,invite_hash DESC LIMIT 1`,account.principal_id);
+  if(!intake||!/^gt_[A-Za-z0-9_-]{5,92}$/.test(intake.legacy_session_id))return null;
+  const canonical=await canonicalForBmr(db,intake.bmr_id);
+  if(canonical.founder_id!==account.principal_id||lower(canonical.email)!==account.email_normalized||
+    intake.source_entity_id!==await hash('day7:account-setup:email',account.email_normalized))return null;
+  const sid=intake.legacy_session_id;
+  const lineage=await all(db,`SELECT DISTINCT bmr_id FROM (${operatingSessionLineage}) WHERE legacy_session=? LIMIT 2`,sid);
+  if(lineage.length!==1||lineage[0].bmr_id!==intake.bmr_id)return null;
+  const unlocked=await first(db,`SELECT 1 AS unlocked FROM entitlements WHERE session_id=?
+      AND lower(product) IN ('galviscore','galvishot','galvisight')
+      AND lower(entitlement_status) IN ('active','paid','granted','test_override')
+    UNION ALL SELECT 1 FROM payments WHERE session_id=?
+      AND lower(product) IN ('galviscore','galvishot','galvisight')
+      AND lower(payment_status) IN ('paid','succeeded','complete') LIMIT 1`,sid,sid);
+  return unlocked?null:sid;
+}
+
 export async function loginCustomerAccess(env,ctx,input){
   const email=lower(input?.email),password=clean(input?.password);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!password)throw new GVError('GV_CUSTOMER_LOGIN_INVALID','Email and password are required.',422);
   const account=await first(env.DB,`SELECT * FROM gv1_customer_accounts WHERE email_normalized=? LIMIT 1`,email);
@@ -407,6 +474,14 @@ export async function loginCustomerAccess(env,ctx,input){
   if(account.locked_until&&Date.parse(account.locked_until)>Date.now())throw new GVError('GV_CUSTOMER_LOGIN_LOCKED','Too many login attempts. Try again later.',429);
   const ok=await verifyPassword(password,account),ts=now();
   if(!ok){const attempts=Number(account.failed_attempts||0)+1,locked=attempts>=MAX_FAILED_ATTEMPTS?new Date(Date.now()+LOCK_MS).toISOString():null;await env.DB.prepare(`UPDATE gv1_customer_accounts SET failed_attempts=?,locked_until=?,status=?,updated_at=? WHERE account_id=?`).bind(attempts,locked,locked?'locked':'active',ts,account.account_id).run();throw new GVError('GV_CUSTOMER_LOGIN_FAILED','Email or password is incorrect.',401);}
+  if(ctx.environment==='production'&&input?.resume_intake===true){
+    const sessionId=await verifiedUnpaidIntake(env.DB,account);
+    if(sessionId){
+      await env.DB.prepare(`UPDATE gv1_customer_accounts SET failed_attempts=0,locked_until=NULL,status='active',last_login_at=?,updated_at=? WHERE account_id=?`)
+        .bind(ts,ts,account.account_id).run();
+      return {resume_onboarding:true,legacy_session_id:sessionId,galvichart_open_allowed:false};
+    }
+  }
   let eligible=await eligibleRecordsForPrincipal(env.DB,account.principal_id);
   if(!eligible.length)eligible=await paidChartRecords(env.DB,account.principal_id);
   if(eligible.length===0)throw new GVError('GV_CUSTOMER_ACCESS_NOT_QUEUED','There is no current Business Physician update waiting. Complete GalviTriage to begin a new care event.',403);

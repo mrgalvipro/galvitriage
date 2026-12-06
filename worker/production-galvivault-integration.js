@@ -4,7 +4,7 @@ import canonicalWorker from './day2.js';
 import clinicianWorker from './day8-entry.js';
 import invitationWorker from './day8-day7-entry.js';
 import customerWorker from './day7-customer-entry.js';
-import customerAccessPage from './production-customer-access-page.js';
+import customerAccessPage,{newUserPage} from './production-customer-access-page.js';
 import { hash } from './day5-common.js';
 
 const text = (value) => String(value ?? '').trim();
@@ -125,11 +125,12 @@ export default {
       return withHeaders(await env.ASSETS.fetch(request),runtimeHeaders);
     }
     if (bridgeEnabled && (url.pathname === '/access/canary' || url.pathname.startsWith('/access/canary/'))) return productionEmailCanary(request,env);
-    if (bridgeEnabled && url.pathname === '/access' && ['GET','HEAD'].includes(request.method)) {
-      return new Response(request.method === 'HEAD' ? null : customerAccessPage, {headers:{
-        'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    if (bridgeEnabled && ['/access','/new-user'].includes(url.pathname) && ['GET','HEAD'].includes(request.method)) {
+      const inline=url.pathname==='/access'&&url.searchParams.get('inline')==='1';
+      return new Response(request.method === 'HEAD' ? null : url.pathname==='/new-user'?newUserPage:customerAccessPage, {headers:{
+        'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':inline?'strict-origin':'no-referrer',
         'X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow',
-        'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors "+(inline?"'self' https://mrgalvipro.github.io https://galvipro.com https://www.galvipro.com":"'none'")+"; base-uri 'none'; form-action 'none'",
         ...runtimeHeaders
       }});
     }
@@ -147,9 +148,9 @@ export default {
       if(!response.ok||payload?.data?.activated!==true||payload?.data?.principal_id!==session.principal_id||payload?.data?.bmr_id!==session.bmr_id) return safeJson({success:false,error:{code:'GV_AUTH_FORBIDDEN',message:'Record unavailable.'}},403,runtimeHeaders);
       return safeJson(payload,200,runtimeHeaders);
     }
-    if (bridgeEnabled && ['/api/v1/day7/customer-access/login','/api/v1/day7/customer-access/activate','/api/v1/day7/customer-access/readiness','/api/v1/day7/customer-access/forgot-password','/api/v1/day7/customer-access/account-setup'].includes(url.pathname)) {
+    if (bridgeEnabled && ['/api/v1/day7/customer-access/login','/api/v1/day7/customer-access/activate','/api/v1/day7/customer-access/readiness','/api/v1/day7/customer-access/forgot-password','/api/v1/day7/customer-access/account-setup','/api/v1/day7/customer-access/account-setup-status'].includes(url.pathname)) {
       const origin=request.headers.get('Origin');
-      const setupOrigin=url.pathname.endsWith('/account-setup') &&
+      const setupOrigin=/\/account-setup(?:-status)?$/.test(url.pathname) &&
         ['https://www.galvipro.com','https://galvipro.com','https://mrgalvipro.github.io'].includes(origin);
       if(origin && origin!==url.origin && !setupOrigin) return safeJson({success:false,error:{code:'GV_CORS_DENIED',message:'Origin denied.'}},403,runtimeHeaders);
       const allowedOrigin=setupOrigin?origin:url.origin;
