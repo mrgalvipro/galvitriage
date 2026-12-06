@@ -7,6 +7,9 @@ on:
       - qa-revamped-galvicare-0-5
     paths:
       - index.html
+      - worker/day7-customer-entry.js
+      - worker/domain/day7-customer-access-service.js
+      - worker/domain/gmail-patient-notification.js
       - day1-prefounder-customer.js
       - day1-prefounder-qa.js
       - day3-governed-ai-customer-bridge.mjs
@@ -120,6 +123,14 @@ jobs:
           ! grep -Eq 'bmr_id[[:space:]]*:' day5-score-metadata.js
           ! grep -Eq 'bmr_id[[:space:]]*:' day5-customer-care-routing.js
           ! grep -Eq 'bmr_id[[:space:]]*:' day5-customer-active-care.js
+
+      - name: Verify and deploy QA customer-access Worker
+        run: |
+          node --test tests/day7-customer-access.test.mjs
+          npx --yes wrangler@4.120.0 deploy --config wrangler.day8.json --keep-vars
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy existing dedicated QA frontend Worker
         run: npx --yes wrangler@4 deploy --config wrangler.qa-frontend.jsonc

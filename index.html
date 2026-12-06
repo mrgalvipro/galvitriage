@@ -683,6 +683,59 @@ function buildBrowserGalviVitals(payload){ const weights={problem:0.12,customer:
 function buildBrowserGalviScore(payload,vitals){ return {session_id:payload.session.session_id,score:vitals.score,classification:vitals.score<40?'Critical':vitals.score<60?'Strained':vitals.score<80?'Stable but Watch':vitals.score<90?'Healthy':'Healthy/Scaling',health_band:vitals.health_band,dimension_scores:vitals.dimension_scores,strongest_dimensions:vitals.strongest_dimensions,weakest_dimensions:vitals.weakest_dimensions,confidence:vitals.confidence,confidence_band:vitals.confidence_band,rules_version:SCORING_VERSION,question_contract_version:QUESTION_CONTRACT_VERSION,generation_source:'browser_rules'}; }
 async function callGalviCareApi(body){ const response=await fetch(GALVICARE_API_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); let result={}; try{result=await response.json();}catch(error){result={success:false,message:'Worker returned a non-JSON response'};} if(!response.ok||!result.success)throw new Error(result.message||result.error||'Worker request failed'); return result; }
 async function submitToGalviCareWorker(payload){ return callGalviCareApi(payload); }
+function qaAccountSetupRequired(){
+  return document.querySelector('meta[name="galvicare-environment"][content="qa"]')!==null;
+}
+
+async function requireQaAccountSetup(sessionId,score){
+  const base='https://galvivault-p0-day1-qa.mrgalvipro.workers.dev';
+  const request=async(path,body)=>{
+    const response=await fetch(base+path,{method:'POST',cache:'no-store',
+      headers:{'Content-Type':'application/json','X-Galvi-Day3-Session':sessionId},body:JSON.stringify(body)});
+    if(!response.ok)throw new Error('GalviCare could not verify account setup. Please try again.');
+    return (await response.json()).data;
+  };
+  const path='/api/v1/day7/customer-access/';
+  const session={session_id:sessionId};
+  const active=async()=>(await request(path+'account-setup-status',session))?.activated===true;
+  if(await active())return;
+  const context=await request('/api/v1/day3/customer-bootstrap',{
+    legacy_session_id:sessionId,visible_score:score.galviscore_score,
+    visible_confidence:score.galviscore_confidence??null,classification:score.galviscore_classification||''
+  });
+  if(!context?.bmr_id)throw new Error('GalviCare could not prepare a business record for account setup.');
+  if(await active())return;
+  const form=document.getElementById('assessmentForm');
+  const panel=document.createElement('section');
+  panel.className='panel';
+  panel.innerHTML='<h2>Activate your GalviCare account</h2><p>Verify your email and create a password before continuing to GalviVitals.</p><button type="button" data-send>Email me a setup link</button> <button type="button" data-check>Continue to GalviVitals</button><p role="status" aria-live="polite"></p>';
+  const send=panel.querySelector('[data-send]'),check=panel.querySelector('[data-check]'),message=panel.querySelector('[role=status]');
+  form.after(panel);
+  form.hidden=true;
+  send.onclick=async()=>{
+    send.disabled=true;
+    try{
+      await request(path+'account-setup',session);
+      message.textContent='Check your inbox. After creating your password, return here and continue.';
+    }catch(error){message.textContent=error.message;}
+    finally{send.disabled=false;}
+  };
+  await new Promise(resolve=>{
+    check.onclick=async()=>{
+      check.disabled=true;
+      try{
+        if(await active()){
+          panel.remove();
+          resolve();
+          return;
+        }
+        message.textContent='Activate your account using the email link before continuing.';
+      }catch(error){message.textContent=error.message;}
+      finally{check.disabled=false;}
+    };
+  });
+}
+
 function displayResults(vitals){
   const score=Number(vitals.score||0); showGalviCareState('VITALS');
   document.getElementById('totalScore').innerText=score+'/100';
@@ -1011,6 +1064,11 @@ assessmentForm.addEventListener('submit', async function(e){
     const canonicalSessionId = persistSessionId(payload.session.session_id);
     score.session_id = canonicalSessionId;
     cacheGalviScoreResult(score);
+    if(qaAccountSetupRequired()){
+      const accepted=await submitToGalviCareWorker(payload);
+      const sessionId=persistSessionId(accepted.session_id||canonicalSessionId);
+      await requireQaAccountSetup(sessionId,score);
+    }
     localStorage.setItem(GALVI_SUBMITTED_STORAGE_KEY, 'true');
 
     markTriageSubmitted({
@@ -1027,13 +1085,17 @@ assessmentForm.addEventListener('submit', async function(e){
       confidence_percent: vitals?.confidence || 0
     });
 
-    submitToGalviCareWorker(payload).then(workerResult=>{
+    if(!qaAccountSetupRequired())submitToGalviCareWorker(payload).then(workerResult=>{
       const workerScore = workerResult.score ? normalizeScoreResult(workerResult.score) : null;
       const workerSessionId = persistSessionId(workerResult.session_id || canonicalSessionId);
       if(workerScore){ workerScore.session_id = workerSessionId; cacheGalviScoreResult(workerScore); }
     }).catch(err=>showGalviCareErrorCard(err, canonicalSessionId));
   } catch (err) {
     console.error('GalviCare browser result failed.', err);
+    if(qaAccountSetupRequired()){
+      submitError.textContent='GalviCare could not prepare account setup. Your answers are still here. Try submitting again.';
+      submitError.style.display='block';
+    }
     showGalviCareErrorCard(err, payload.session.session_id);
   } finally {
     submitStatus.style.display = 'none';
