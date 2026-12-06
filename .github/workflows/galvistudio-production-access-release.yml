@@ -96,7 +96,9 @@ jobs:
             curl -fsS "$base/access?forgot=1" -o /tmp/recovery
             grep -Fq 'Forgot password?' /tmp/recovery
             curl -fsS "$base/galvicare" -o /tmp/intake
-            grep -Fq 'Returning Business Owner' /tmp/intake
+            grep -Fq 'Returning Patient? Log in to GalviCare' /tmp/intake
+            grep -Fq 'data-day7-login-fields' /tmp/intake
+            ! grep -Fq '/access?inline=1' /tmp/intake
             grep -Fq 'Email me a setup link' /tmp/intake
             curl -fsS "$base/new-user" -o /tmp/new-user
             grep -Fq 'New User Creation' /tmp/new-user

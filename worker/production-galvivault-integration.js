@@ -134,24 +134,30 @@ export default {
         ...runtimeHeaders
       }});
     }
+    const customerOrigins=['https://www.galvipro.com','https://galvipro.com','https://mrgalvipro.github.io'];
+    const browserOrigin=request.headers.get('Origin');
+    const customerOrigin=customerOrigins.includes(browserOrigin)?browserOrigin:null;
+    const browserCors=customerOrigin?{'Access-Control-Allow-Origin':customerOrigin,'Vary':'Origin'}:{};
+    if(bridgeEnabled&&url.pathname==='/access/chart'&&request.method==='OPTIONS'&&customerOrigin)
+      return new Response(null,{status:204,headers:{...browserCors,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Galvi-Customer-Access'}});
     if (bridgeEnabled && url.pathname === '/access/chart' && request.method === 'POST') {
       const origin=request.headers.get('Origin');
-      if(origin && origin!==url.origin) return safeJson({success:false},403,runtimeHeaders);
+      if(origin && origin!==url.origin&&!customerOrigin) return safeJson({success:false},403,runtimeHeaders);
+      const chartHeaders={...runtimeHeaders,...browserCors};
       const token=request.headers.get('X-Galvi-Customer-Access')||'';
-      if(!/^gvs1_[a-f0-9]{64}$/.test(token)) return safeJson({success:false,error:{code:'GV_AUTH_REQUIRED',message:'Sign in again.'}},401,runtimeHeaders);
+      if(!/^gvs1_[a-f0-9]{64}$/.test(token)) return safeJson({success:false,error:{code:'GV_AUTH_REQUIRED',message:'Sign in again.'}},401,chartHeaders);
       const key=await hash('day7:customer-access:session',token);
       const session=await env.DB.prepare("SELECT s.principal_id,s.bmr_id,s.legacy_session_id FROM gv1_customer_login_sessions s JOIN gv1_customer_accounts a ON a.account_id=s.account_id AND a.principal_id=s.principal_id WHERE s.session_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'").bind(key,new Date().toISOString()).first();
-      if(!session) return safeJson({success:false,error:{code:'GV_AUTH_REQUIRED',message:'Sign in again.'}},401,runtimeHeaders);
+      if(!session) return safeJson({success:false,error:{code:'GV_AUTH_REQUIRED',message:'Sign in again.'}},401,chartHeaders);
       const req=new Request(url.origin+'/api/v1/day4/chart',{method:'POST',headers:{'Content-Type':'application/json','X-Galvi-Day3-Session':session.legacy_session_id},body:'{}'});
       const response=await customerWorker.fetch(req,{...env,ALLOWED_ORIGIN:url.origin,ALLOWED_ORIGINS:url.origin},ctx);
       const payload=await response.json();
-      if(!response.ok||payload?.data?.activated!==true||payload?.data?.principal_id!==session.principal_id||payload?.data?.bmr_id!==session.bmr_id) return safeJson({success:false,error:{code:'GV_AUTH_FORBIDDEN',message:'Record unavailable.'}},403,runtimeHeaders);
-      return safeJson(payload,200,runtimeHeaders);
+      if(!response.ok||payload?.data?.activated!==true||payload?.data?.principal_id!==session.principal_id||payload?.data?.bmr_id!==session.bmr_id) return safeJson({success:false,error:{code:'GV_AUTH_FORBIDDEN',message:'Record unavailable.'}},403,chartHeaders);
+      return safeJson(payload,200,chartHeaders);
     }
     if (bridgeEnabled && ['/api/v1/day7/customer-access/login','/api/v1/day7/customer-access/activate','/api/v1/day7/customer-access/readiness','/api/v1/day7/customer-access/forgot-password','/api/v1/day7/customer-access/account-setup','/api/v1/day7/customer-access/account-setup-status'].includes(url.pathname)) {
       const origin=request.headers.get('Origin');
-      const setupOrigin=/\/account-setup(?:-status)?$/.test(url.pathname) &&
-        ['https://www.galvipro.com','https://galvipro.com','https://mrgalvipro.github.io'].includes(origin);
+      const setupOrigin=/\/(account-setup(?:-status)?|login)$/.test(url.pathname)&&customerOrigin;
       if(origin && origin!==url.origin && !setupOrigin) return safeJson({success:false,error:{code:'GV_CORS_DENIED',message:'Origin denied.'}},403,runtimeHeaders);
       const allowedOrigin=setupOrigin?origin:url.origin;
       const scopedEnv={...env,ALLOWED_ORIGIN:allowedOrigin,ALLOWED_ORIGINS:allowedOrigin};
