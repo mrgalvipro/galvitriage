@@ -101,7 +101,7 @@ async function openClinicRecord(kind,id,feedback){
         <section class="card"><h3>GalviGuide™ evidence-bound interpretation</h3>
           <p>${esc(health.galvisight_summary||'No governed interpretation available.')}</p>
         </section>
-        <section class="card"><h3>Business Physician Plan</h3>
+        ${renderHistoricalContext()}${renderEnterpriseEDI(chart.enterprise_edi)}<section class="card"><h3>Business Physician Plan</h3>
           <button type="button" data-open-operating-bmr>Open Business Medical Record</button>
         </section>`;
       founderHost.querySelector('[data-open-operating-bmr]').onclick=()=>$('#openGalviVault')?.click();
@@ -186,8 +186,24 @@ function renderFounderDevelopmentEvidence(open=false){
 }
 function renderEvidence(){const items=arr(chart.evidence);return `<div class="clinical-projection"><h2>Evidence & Source Material</h2>${items.length?items.map(evidenceCard).join(''):empty('evidence records')}</div>`;}
 function renderHistoricalContext(){const f=chart.historical_founder_context;if(!f)return chart.historical_context_error?`<section class="card"><h2>Historical Founder Context / FHR</h2><p>Optional historical context is temporarily unavailable. Correlation ID: ${esc(chart.historical_context_error.correlation_id)}</p></section>`:'';const facts=[...Object.values(f.founder_snapshot||{}),...Object.values(f.genome||{})];return `<section class="card historical-founder-context"><h2>Historical Founder Context / FHR</h2><p><strong>Historical Founder Context — FCD/GalviShot, as of ${esc(f.context_as_of||'source version')}</strong></p><p>This governed history is context only; it is not a current finding, recommendation, treatment, or outcome.</p>${facts.map(x=>`<article class="record">${kv('Historical value',x.value)}${kv('As of',x.as_of)}${kv('Evidence',x.evidence_ref)}${kv('Observation',x.observation_ref)}${kv('Source',x.source_ref)}</article>`).join('')||empty('historical founder observations')}</section>`;}
+function renderEnterpriseEDI(d){
+ if(!d)return '<section class="card"><h2>Enterprise Decision Intelligence</h2><p>Evidence projection unavailable.</p></section>';
+ const m=x=>esc(x.value===null?'Evidence pending':x.value+' '+x.unit);
+ const thresholds=x=>esc(x.direction+' '+x.target+' '+x.unit)+' / '+esc((x.direction==='>'?'<':'>')+' '+x.critical+' '+x.unit);
+ const status=x=>'<strong>'+esc(x.status)+'</strong>';
+ const table=(title,headers,rows)=>'<section class="card"><h2>'+title+'</h2><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>'+headers.map(h=>'<th style="text-align:left;padding:8px;border-bottom:1px solid #aaa">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td style="padding:8px;border-bottom:1px solid #ddd;vertical-align:top">'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></section>';
+ const rows=d.rows||[];
+ const metricRows=key=>rows.map(r=>{const x=r[key];return [esc(key==='business'?r.health:r.risk),esc(x.label),status(x),m(x),thresholds(x),esc(x.evidence_ref||x.missing_source||'—')];});
+ return '<section class="card"><h2>Enterprise Decision Intelligence COE</h2><p>Scope: '+esc(d.scope)+' · Verified metric coverage: '+esc(d.coverage)+'/16 · '+esc(d.as_of)+'</p><p>'+esc(d.decision_gate)+'</p><p>'+esc(d.note)+'</p></section>'+
+ table('GalviBoard Executive Scorecard | Business Health &amp; ERM Diagnostic',['Health / Risk','KPI','Status / value','Target / critical','KRI','Status / value','Diagnostic layer'],rows.map(r=>[esc(r.health+' / '+r.risk),esc(r.business.label),status(r.business)+' · '+m(r.business),thresholds(r.business),esc(r.enterprise.label),status(r.enterprise)+' · '+m(r.enterprise),esc(r.diagnostic.join(' / '))]))+
+ table('GalviPro Business Health Index™ Scorecard',['Health pillar','KPI','Status','Current value','Target / critical','Evidence or missing input'],metricRows('business'))+
+ table('GalviPro Enterprise Risk Index™ Scorecard',['Risk area','KRI','Status','Current value','Target / critical','Evidence or missing input'],metricRows('enterprise'))+
+ table('Enterprise Risk Management (ERM) Scorecard | Governance &amp; Escalation',['Risk','Current flag','Owner','Warning SLA / action','Critical SLA / action'],rows.map(r=>[esc(r.risk),esc(r.severity),esc(r.owner),esc(r.warningSla+' · '+r.warningBody+' · '+r.warningAction),esc(r.criticalSla+' · '+r.criticalBody+' · '+r.criticalAction)]))+
+ '<section class="card"><h3>Active risk flags</h3>'+((d.alerts||[]).map(a=>'<p><strong>'+esc(a.severity+' · '+a.risk)+'</strong> — '+esc(a.owner+' · '+a.sla+' · '+a.action)+'</p>').join('')||'<p>No verified threshold breaches. Unknown metrics require evidence; this does not certify safety.</p>')+'</section>';
+}
+
 function render(i){const p=$('#panel');if(!chart)return;
- if(i===0)p.innerHTML=`<div class=grid><div class=card><h3>BMR</h3><p>${esc(chart.identity.bmr.bmr_id)}</p><p>${esc(chart.identity.bmr.lifecycle_status)} · v${esc(chart.identity.bmr.record_version)}</p></div><div class=card><h3>Venture</h3><p>${esc(chart.identity.venture.venture_name)}</p></div></div>${renderHistoricalContext()}${chart.active_care_error?`<div class=card><strong>Active-care projection:</strong> ${esc(chart.active_care_error.message)}</div>`:''}`;
+ if(i===0)p.innerHTML=`<div class=grid><div class=card><h3>BMR</h3><p>${esc(chart.identity.bmr.bmr_id)}</p><p>${esc(chart.identity.bmr.lifecycle_status)} · v${esc(chart.identity.bmr.record_version)}</p></div><div class=card><h3>Venture</h3><p>${esc(chart.identity.venture.venture_name)}</p></div></div>${renderHistoricalContext()}${renderEnterpriseEDI(chart.enterprise_edi)}${chart.active_care_error?`<div class=card><strong>Active-care projection:</strong> ${esc(chart.active_care_error.message)}</div>`:''}`;
  else if(i===1)p.innerHTML=renderTimeline();
  else if(i===2)p.innerHTML=renderEvidence();
  else if(i===3)p.innerHTML=labSamplesPanel()+renderReasoning()+(window.operator.role==='business_physician'?governanceForm():'');

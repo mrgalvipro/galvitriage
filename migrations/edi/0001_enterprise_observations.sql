@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS gv_edi_observations (observation_id TEXT PRIMARY KEY, environment TEXT NOT NULL, scope TEXT NOT NULL, metric_id TEXT NOT NULL, value REAL NOT NULL, verification TEXT NOT NULL CHECK(verification='verified'), evidence_ref TEXT NOT NULL, observed_at TEXT NOT NULL, reviewer_id TEXT NOT NULL, recorded_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS gv_edi_scope_time ON gv_edi_observations(environment,scope,observed_at);

@@ -1,3 +1,4 @@
+import { enterpriseProjection } from '../domain/enterprise-edi-service.js';
 import { GVError, clean, success, hash, newId, now, jsonBody } from '../day5-common.js';
 import { getReasoning } from '../domain/reasoning-service.js';
 import { getCare, createLearningCandidate } from '../domain/care-service.js';
@@ -271,7 +272,7 @@ export async function handleOperatorWorkspace(request,env,ctx,path,identity){
     } catch {
       founder_development_evidence = {status:'source_unavailable'};
     }
-    return success(ctx,{identity:{founder:{founder_id:core.founder_id,first_name:core.first_name,last_name:core.last_name,email:core.email},venture:{venture_id:core.venture_id,venture_name:core.venture_name,stage:core.stage,industry:core.industry},bmr:{bmr_id:core.bmr_id,lifecycle_status:core.lifecycle_status,record_version:core.record_version,current_session_id:core.current_session_id,opened_at:core.opened_at,updated_at:core.updated_at}},galvichart,sessions,evidence,reasoning,care,timeline,historical_founder_context,historical_context_error,founder_development_evidence});
+    return success(ctx,{identity:{founder:{founder_id:core.founder_id,first_name:core.first_name,last_name:core.last_name,email:core.email},venture:{venture_id:core.venture_id,venture_name:core.venture_name,stage:core.stage,industry:core.industry},bmr:{bmr_id:core.bmr_id,lifecycle_status:core.lifecycle_status,record_version:core.record_version,current_session_id:core.current_session_id,opened_at:core.opened_at,updated_at:core.updated_at}},galvichart,sessions,evidence,reasoning,care,timeline,historical_founder_context,historical_context_error,founder_development_evidence,enterprise_edi:await enterpriseProjection(env,'bmr:'+bmrId,evidence)});
   }
   return null;
 }

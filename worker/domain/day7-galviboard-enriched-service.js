@@ -1,3 +1,4 @@
+import { enterpriseProjection } from './enterprise-edi-service.js';
 import { externalExecutiveMetrics } from './galvianalytics-external.js';
 import { buildGalviBoard as buildBaseGalviBoard } from './day7-galviboard-service.js';
 
@@ -179,5 +180,6 @@ export async function buildGalviBoard(env,ctx,identity){
     export_recommendation:'Use governed read-only CSV/XLSX/Power BI projections from GalviVault; never make Excel, Access or a BI tool the canonical record.',
     metric_contract:'Each future export must include metric_id, definition, source, distinct_key, inclusion/exclusion rules, time grain, population/cohort scope, environment and as_of timestamp.'
   };
+  base.enterprise_edi=await enterpriseProjection(env,'galvistudio');
   return base;
 }
