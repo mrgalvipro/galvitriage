@@ -57,8 +57,8 @@ function growth(d={}){const e=d.external_executive_metrics||{};return '<section 
 function renderEnterpriseEDI(d){
  if(!d)return '<section class="card"><h2>Enterprise Decision Intelligence</h2><p>Evidence projection unavailable.</p></section>';
  const m=x=>esc(x.value===null?'Evidence pending':x.value+' '+x.unit);
- const thresholds=x=>esc(x.direction+' '+x.target+' '+x.unit)+' / '+esc((x.direction==='>'?'<':'>')+' '+x.critical+' '+x.unit);
- const status=x=>'<strong>'+esc(x.status)+'</strong>';
+ const thresholds=x=>x.safe===null?'Contract pending':esc(x.direction+' '+x.target+' '+x.unit)+' / safe '+esc(x.safe+' '+x.unit)+' / '+esc((x.direction==='>'?'<':'>')+' '+x.critical+' '+x.unit);
+ const status=x=>'<strong style="color:'+({Optimal:'#087f5b',Safe:'#2563a6',Warning:'#946200',Critical:'#b91c1c'}[x.status]||'inherit')+'">'+esc(x.status)+'</strong>';
  const table=(title,headers,rows)=>'<section class="card"><h2>'+title+'</h2><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>'+headers.map(h=>'<th style="text-align:left;padding:8px;border-bottom:1px solid #aaa">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td style="padding:8px;border-bottom:1px solid #ddd;vertical-align:top">'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></section>';
  const rows=d.rows||[];
  const metricRows=key=>rows.map(r=>{const x=r[key];return [esc(key==='business'?r.health:r.risk),esc(x.label),status(x),m(x),thresholds(x),esc(x.evidence_ref||x.missing_source||'—')];});

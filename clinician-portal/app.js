@@ -189,8 +189,8 @@ function renderHistoricalContext(){const f=chart.historical_founder_context;if(!
 function renderEnterpriseEDI(d){
  if(!d)return '<section class="card"><h2>Enterprise Decision Intelligence</h2><p>Evidence projection unavailable.</p></section>';
  const m=x=>esc(x.value===null?'Evidence pending':x.value+' '+x.unit);
- const thresholds=x=>esc(x.direction+' '+x.target+' '+x.unit)+' / '+esc((x.direction==='>'?'<':'>')+' '+x.critical+' '+x.unit);
- const status=x=>'<strong>'+esc(x.status)+'</strong>';
+ const thresholds=x=>x.safe===null?'Contract pending':esc(x.direction+' '+x.target+' '+x.unit)+' / safe '+esc(x.safe+' '+x.unit)+' / '+esc((x.direction==='>'?'<':'>')+' '+x.critical+' '+x.unit);
+ const status=x=>'<strong style="color:'+({Optimal:'#087f5b',Safe:'#2563a6',Warning:'#946200',Critical:'#b91c1c'}[x.status]||'inherit')+'">'+esc(x.status)+'</strong>';
  const table=(title,headers,rows)=>'<section class="card"><h2>'+title+'</h2><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>'+headers.map(h=>'<th style="text-align:left;padding:8px;border-bottom:1px solid #aaa">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td style="padding:8px;border-bottom:1px solid #ddd;vertical-align:top">'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></section>';
  const rows=d.rows||[];
  const metricRows=key=>rows.map(r=>{const x=r[key];return [esc(key==='business'?r.health:r.risk),esc(x.label),status(x),m(x),thresholds(x),esc(x.evidence_ref||x.missing_source||'—')];});
@@ -202,12 +202,17 @@ function renderEnterpriseEDI(d){
  '<section class="card"><h3>Active risk flags</h3>'+((d.alerts||[]).map(a=>'<p><strong>'+esc(a.severity+' · '+a.risk)+'</strong> — '+esc(a.owner+' · '+a.sla+' · '+a.action)+'</p>').join('')||'<p>No verified threshold breaches. Unknown metrics require evidence; this does not certify safety.</p>')+'</section>';
 }
 
+function renderERMIntervention(d){
+ if(!d)return '<section class="card"><h2>ERM Intervention Matrix</h2><p>Enterprise evidence unavailable.</p></section>';
+ const rows=d.rows||[],cases=d.cases||[];
+ return '<section class="card"><h2>ERM Intervention Matrix</h2><p>Clinician decision support only. Confirm a relevant finding before recording a recommendation. No automatic treatment or patient disclosure.</p>'+rows.map(r=>'<details><summary>'+esc(r.risk+' · '+r.severity)+'</summary><p><strong>Warning:</strong> '+esc(r.warningSla+' · '+r.warningAction)+'</p><p><strong>Critical:</strong> '+esc(r.criticalSla+' · '+r.criticalAction)+'</p><p>Owner: '+esc(r.owner)+'</p></details>').join('')+'</section><section class="card"><h2>Clinical Risk Cases</h2>'+ (cases.length?cases.map(c=>'<article class="record"><h3>'+esc(c.risk+' · '+c.severity)+'</h3><p>Draft — clinician review required</p>'+c.metrics.map(m=>'<p>'+esc(m.label+': '+m.value+' '+m.unit+' · evidence '+m.evidence_ref)+'</p>').join('')+'<p>Proposed intervention: '+esc(c.intervention)+'</p><p>Owner role: '+esc(c.owner)+' · SLA: '+esc(c.sla)+'</p><p>'+esc(c.reassessment)+'</p></article>').join(''):'<p>No verified moderate or critical risk cases. Unknown evidence requires collection, not a safety determination.</p>')+'</section>';
+}
 function render(i){const p=$('#panel');if(!chart)return;
  if(i===0)p.innerHTML=`<div class=grid><div class=card><h3>BMR</h3><p>${esc(chart.identity.bmr.bmr_id)}</p><p>${esc(chart.identity.bmr.lifecycle_status)} · v${esc(chart.identity.bmr.record_version)}</p></div><div class=card><h3>Venture</h3><p>${esc(chart.identity.venture.venture_name)}</p></div></div>${renderHistoricalContext()}${renderEnterpriseEDI(chart.enterprise_edi)}${chart.active_care_error?`<div class=card><strong>Active-care projection:</strong> ${esc(chart.active_care_error.message)}</div>`:''}`;
  else if(i===1)p.innerHTML=renderTimeline();
  else if(i===2)p.innerHTML=renderEvidence();
  else if(i===3)p.innerHTML=labSamplesPanel()+renderReasoning()+(window.operator.role==='business_physician'?governanceForm():'');
- else if(i===4)p.innerHTML=labSamplesPanel()+renderCare()+careForms();
+ else if(i===4)p.innerHTML=labSamplesPanel()+renderERMIntervention(chart.enterprise_edi)+renderCare()+careForms();
  else if(i===5)p.innerHTML=labSamplesPanel()+noteForm()+activeCareEncounterForms();
  else p.innerHTML=outcomeForms();
  bindActions();
