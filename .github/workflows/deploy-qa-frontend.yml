@@ -153,9 +153,9 @@ jobs:
 
       - name: Deploy the two scoped GalviLab QA backend Workers
         run: |
-          npx --yes wrangler@4.120.0 deploy --config wrangler.day8.json --keep-vars
+          npx --yes wrangler@4.120.0 deploy --config wrangler.day8.json --keep-vars --no-x-provision
           curl -fsS --retry 5 --retry-all-errors -H 'Content-Type: application/json' --data '{}' https://galvivault-day8-qa.mrgalvipro.workers.dev/api/v1/internal/qa/account-setup-mail
-          npx --yes wrangler@4.120.0 deploy --config wrangler.day7.json --keep-vars
+          npx --yes wrangler@4.120.0 deploy --config wrangler.day7.json --keep-vars --no-x-provision
           curl -fsS --retry 5 --retry-all-errors -H 'Content-Type: application/json' --data '{}' https://galvivault-p0-day1-qa.mrgalvipro.workers.dev/api/v1/day7/customer-access/account-setup-status | jq -e '.environment == "qa" and .data.activated == false'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.GALVILAB_QA_CLOUDFLARE_API_TOKEN }}
