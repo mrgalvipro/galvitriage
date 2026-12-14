@@ -218,7 +218,7 @@ const DAY3_CUSTOMER_BRIDGE_SOURCE = String.raw`(()=>{
   }
 
   function visible(node){if(!node)return false;const s=getComputedStyle(node);return !node.classList.contains('hidden')&&s.display!=='none'&&s.visibility!=='hidden'}
-  function chartProjectionActive(){return visible(byId('galvichart-day4'))}
+  function chartProjectionActive(){const chart=byId('galvichart-day4');return visible(chart)&&Boolean(chart.querySelector('.gchart-grid'))}
   function scan(){patchLegacyScoreAction();if(chartProjectionActive())return;if(visible(byId('galvishot-result')))enrich('GalviShot');if(visible(byId('galvisight-result-panel')))enrich('GalviSight');if(visible(byId('galvipath-result-panel')))enrich('GalviPath')}
   function init(){patchLegacyScoreAction();scan();const observer=new MutationObserver(()=>queueMicrotask(scan));observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style']});let count=0;const timer=setInterval(()=>{scan();if(++count>240)clearInterval(timer)},500)}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

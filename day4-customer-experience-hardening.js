@@ -294,7 +294,7 @@
   }
 
   function hardenChart(data){
-    const chart=byId('galvichart-day4');if(!chart||!chart.classList.contains('active')||!data?.sections)return false;
+    const chart=byId('galvichart-day4');if(!chart||!chart.classList.contains('active')||!chart.querySelector('.gchart-grid')||data?.activated!==true||!data?.sections)return false;
     addStyle();const state=chart.querySelector('.gchart-muted');if(state&&text(state.textContent).startsWith('Chart state:'))state.textContent=chartStateCopy(data.chart_state);addGuidance(chart,data);
     const overview=findSection('Overview'),ov=data.sections.overview||{};replaceKv(overview,'Health status','Business Health status',statusCopy(ov.health_status));replaceKv(overview,'Clinical Confidence','How confident is this view?',confidenceCopy(ov.clinical_confidence));replaceKv(overview,'Last checkup','Last Business Health check',formatDate(ov.last_checkup));replaceKv(overview,'Next action','Recommended next step',nextActionCopy(ov.next_action));replaceKv(overview,'Top finding','Highest-priority finding',typeof ov.top_finding==='string'?ov.top_finding:(ov.top_finding?.statement||ov.top_finding?.title||''));
     const health=findSection('Health'),hl=data.sections.health||{};renderDimensions(health,hl.dimensions);replaceKv(health,'Clinical Confidence','Clinical Confidence',confidenceCopy(hl.clinical_confidence));hardenTimeline(data);hardenCarePlan(data);hardenEvidence(data);
@@ -312,7 +312,7 @@
   }
 
   async function ensureChartHardening(){
-    chartQueued=false;const chart=byId('galvichart-day4');if(!chart||!chart.classList.contains('active')||chart.querySelector('.gchart-customer-guidance'))return;
+    chartQueued=false;const chart=byId('galvichart-day4');if(!chart||!chart.classList.contains('active')||!chart.querySelector('.gchart-grid')||chart.querySelector('.gchart-customer-guidance'))return;
     if(latestChartPayload?.data?.sections&&hardenChart(latestChartPayload.data))return;
     if(chartReadPromise)return;
     chartReadPromise=requestChartProjection();

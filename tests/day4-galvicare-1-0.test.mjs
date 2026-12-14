@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 // Day 4 release-convergence contract: core authorization remains inherited while
 // the v2 adapter adds only accepted, customer-projectable intelligence to reads
@@ -14,6 +15,23 @@ const browser=readFileSync(new URL('../day4-galvichart-browser.js',import.meta.u
 const hardening=readFileSync(new URL('../day4-customer-experience-hardening.js',import.meta.url),'utf8');
 const singleCurrent=readFileSync(new URL('../day4-single-current-governed-product.js',import.meta.url),'utf8');
 const config=JSON.parse(readFileSync(new URL('../wrangler.day4.json',import.meta.url),'utf8'));
+
+test('Paid Shot chart reconciles a later same-record authoritative response, and cannot unlock another record or a locked response',()=>{
+  const logic=browser.slice(browser.indexOf('  function chartReadDecision('),browser.indexOf('  function queueLockedReconciliation('));
+  const ref={context_id:'ctx_qa',bmr_id:'bmr_qa',principal_id:'fnd_qa'};
+  const ok={success:true,status:'ok',data:{...ref,activated:true,chart_state:'explorer'}};
+  const locked={success:true,status:'locked',data:{activated:false}};
+  const sandbox={session:()=>sandbox.current,current:'gt_test',lastRenderedRead:2,lockedChartSession:'gt_test',byId:()=>({querySelector:()=>({})})};
+  const decide=runInNewContext(logic+'\nchartReadDecision',sandbox);
+  assert.equal(decide(locked,ref,'gt_test',3,true),'locked');
+  assert.equal(decide(ok,ref,'gt_test',4,false),'reconcile');
+  assert.equal(decide({...ok,data:{...ok.data,bmr_id:'bmr_other'}},ref,'gt_test',5,false),'invalid');
+  assert.equal(decide({...ok,data:{...ok.data,activated:false}},ref,'gt_test',5,false),'ignore');
+  assert.equal(decide(locked,ref,'gt_test',1,true),'ignore','late locked response must not overwrite verified chart');
+  sandbox.current='gt_other';assert.equal(decide(ok,ref,'gt_test',6,true),'ignore');
+  assert.ok(browser.includes("queueMicrotask(()=>{if(session()===sid&&lockedChartSession===sid)"));
+  assert.ok(hardening.includes("!chart.querySelector('.gchart-grid')"));
+});
 
 test('Day 4 stays on the existing QA Worker/D1 and uses additive projection + identity compatibility adapters',()=>{
   assert.equal(config.name,'galvivault-p0-day1-qa');

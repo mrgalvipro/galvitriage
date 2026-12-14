@@ -2,6 +2,11 @@ name: Deploy GalviCare QA Browser E2E
 
 on:
   workflow_dispatch:
+    inputs:
+      frontend_only:
+        description: 'QA frontend-only patch; existing QA backend and database remain unchanged.'
+        type: boolean
+        default: false
   push:
     branches:
       - qa-revamped-galvicare-0-5
@@ -78,6 +83,7 @@ jobs:
           set -euo pipefail
           test -s dist-qa/index.html
           grep -Fq 'GALVICARE QA / TEST ENVIRONMENT' dist-qa/index.html
+          grep -Fq 'function chartReadDecision(' dist-qa/index.html
           grep -Fq 'https://galvicare-triage-intake.mrgalvipro.workers.dev' dist-qa/index.html
           grep -Fq 'https://galvicare-0-5-qa.mrgalvipro.workers.dev/#galvitriage' dist-qa/index.html
           grep -Fq 'https://buy.stripe.com/test_' dist-qa/index.html
@@ -130,15 +136,20 @@ jobs:
           ! grep -Eq 'bmr_id[[:space:]]*:' day5-customer-care-routing.js
           ! grep -Eq 'bmr_id[[:space:]]*:' day5-customer-active-care.js
 
+      - name: Verify QA customer-access and GalviLab contracts
+        run: |
+          node --test tests/day7-customer-access.test.mjs tests/qa-account-setup-gate.test.mjs
+          node --test tests/galvilab-1a.test.mjs
+
       - name: Require dedicated GalviLab QA deployment credential
+        if: ${{ !inputs.frontend_only }}
         run: test -n "$GALVILAB_QA_CLOUDFLARE_API_TOKEN"
         env:
           GALVILAB_QA_CLOUDFLARE_API_TOKEN: ${{ secrets.GALVILAB_QA_CLOUDFLARE_API_TOKEN }}
 
-      - name: Verify QA customer-access contracts and apply additive migration
+      - name: Apply additive QA migration
+        if: ${{ !inputs.frontend_only }}
         run: |
-          node --test tests/day7-customer-access.test.mjs tests/qa-account-setup-gate.test.mjs
-          node --test tests/galvilab-1a.test.mjs
           # Additive QA-only migration runs before either customer/clinician Worker is deployed.
           # Preserve the enrollment-bearing clinician config in Git; synthesize only non-secret additions on the runner.
           jq '.vars.GALVILAB_ENABLED = "true" | .vars.GALVILAB_UPLOAD_ENABLED = "false" | .r2_buckets = [{"binding":"GALVILAB_FILES","bucket_name":"galvilab-evidence-qa"}]' wrangler.day8.json > wrangler.day8.galvilab.tmp.json
@@ -152,6 +163,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy the two scoped GalviLab QA backend Workers
+        if: ${{ !inputs.frontend_only }}
         run: |
           npx --yes wrangler@4.120.0 deploy --config wrangler.day8.json --keep-vars --no-x-provision
           curl -fsS --retry 5 --retry-all-errors -H 'Content-Type: application/json' --data '{}' https://galvivault-day8-qa.mrgalvipro.workers.dev/api/v1/internal/qa/account-setup-mail
@@ -178,6 +190,7 @@ jobs:
             if grep -Fq '"environment":"qa"' qa-health.json 2>/dev/null \
               && grep -Fq '"stripe_mode":"test"' qa-health.json 2>/dev/null \
               && grep -Fq 'GALVICARE QA / TEST ENVIRONMENT' qa-runtime.html 2>/dev/null \
+              && grep -Fq 'function chartReadDecision(' qa-runtime.html 2>/dev/null \
               && grep -Fq 'GalviCare Day 4 GalviChart customer projection v1' qa-runtime.html 2>/dev/null \
               && grep -Fq 'GalviCare Day 4 customer experience hardening v1' qa-runtime.html 2>/dev/null \
               && grep -Fq 'GalviCare Day 4 follow-up draft resilience v1' qa-runtime.html 2>/dev/null \

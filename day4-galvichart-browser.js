@@ -32,6 +32,7 @@
   let returnIssuePromise=null;
   let returnExchangePromise=null;
   let secureReturnState=null;
+  let lockedChartSession='',lastLockedRecheck='',chartReadSequence=0,lastRenderedRead=0;
 
   async function api(path,{body,key,omitSession=false}={}){
     const sid=omitSession?'':session();
@@ -179,6 +180,7 @@
   }
 
   function renderLocked(payload){
+    lockedChartSession=session();
     const node=host();node.innerHTML='';node.classList.add('active');
     addText(node,'div','GALVICHART™ | BUSINESS HEALTH RECORD','gchart-eyebrow');
     addText(node,'h2','Your GalviChart is not activated yet');
@@ -198,6 +200,7 @@
   }
 
   function renderChart(payload){
+    lockedChartSession='';
     const data=payload?.data||{},sections=data.sections||{},node=host();
     node.innerHTML='';node.classList.add('active');
     addText(node,'div','GALVICHART™ | BUSINESS HEALTH RECORD','gchart-eyebrow');
@@ -261,6 +264,7 @@
     });
 
     localStorage.setItem(OPEN_STORE,'1');
+    window.dispatchEvent(new CustomEvent('galvicare:day4-chart-rendered',{detail:payload}));
     if(data.activated===true)void renderGalviLab(node);
     node.scrollIntoView({behavior:'smooth',block:'start'});
   }
@@ -294,6 +298,7 @@
   }
 
   function renderError(error){
+    lockedChartSession='';
     const node=host();node.innerHTML='';node.classList.add('active');
     addText(node,'div','GALVICHART™ | BUSINESS HEALTH RECORD','gchart-eyebrow');
     addText(node,'h2','GalviChart could not be opened');
@@ -352,13 +357,41 @@
     try{return await returnExchangePromise}finally{returnExchangePromise=null}
   }
 
+  function chartReadDecision(payload,ref,sid,readNo,render){
+    if(!sid||session()!==sid||readNo<lastRenderedRead)return 'ignore';
+    if(payload?.success===true&&payload?.status==='ok'&&payload?.data?.activated===true){
+      const d=payload.data;
+      if(d.context_id!==ref.context_id||d.bmr_id!==ref.bmr_id||d.principal_id!==ref.principal_id)return 'invalid';
+      if(render)return 'render';
+      if(lockedChartSession===sid&&byId('galvichart-day4')?.querySelector('.gchart-locked'))return 'reconcile';
+      return 'ignore';
+    }
+    if(payload?.status==='locked'&&payload?.data?.activated===false)return render?'locked':'ignore';
+    return render?'invalid':'ignore';
+  }
+
+  function queueLockedReconciliation(){
+    const sid=session(),generation=text(byId('galvishot-findings')?.dataset?.day3GovernedGeneration);
+    if(!sid||lockedChartSession!==sid||!generation)return;
+    const key=sid+'|'+generation;if(lastLockedRecheck===key)return;lastLockedRecheck=key;
+    // One recheck per accepted generation; the browser marker triggers a read, never an unlock.
+    queueMicrotask(()=>{if(session()===sid&&lockedChartSession===sid)void readCurrentChart({render:false}).catch(()=>{});});
+  }
+
   async function readCurrentChart({render=true}={}){
-    await context();
+    const sid=session(),readNo=++chartReadSequence,ref=await context();
+    if(session()!==sid)throw new Error('GalviCare session changed while opening GalviChart.');
     // Deliberately omit context_id for normal customer reads. The authenticated session is
     // the authority; the Worker resolves the canonical context and validates any explicit
     // IDs only for tamper/negative tests.
     const payload=await api('/api/v1/day4/chart',{body:{}});
-    if(render){if(payload?.status==='locked')renderLocked(payload);else renderChart(payload)}
+    const decision=chartReadDecision(payload,ref,sid,readNo,render);
+    if(decision==='invalid')throw new Error('GalviChart response did not match the authorized record.');
+    if(decision==='locked'){lastRenderedRead=readNo;renderLocked(payload);queueLockedReconciliation();}
+    if(decision==='render'||decision==='reconcile'){
+      lastRenderedRead=readNo;renderChart(payload);
+      if(decision==='reconcile')void issueSecureReturn(payload).catch(()=>{});
+    }
     return payload;
   }
 
@@ -409,6 +442,7 @@
     const observer=new MutationObserver(()=>{
       const s=byId('galvishot-result'),p=byId('galvipath-result')||byId('galvipath-result-panel');
       addButton(s?.querySelector('.button-row')||s);addButton(p?.querySelector('.button-row')||p);
+      queueLockedReconciliation();
     });
     observer.observe(document.body,{subtree:true,childList:true});
 
