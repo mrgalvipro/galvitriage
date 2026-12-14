@@ -1,3 +1,4 @@
+import { handleGalviLab } from './routes/galvilab.js';
 import { requestCustomerPasswordReset, requestFirstCustomerAccount } from './domain/day7-customer-access-service.js';
 import { gmailConfigured } from './domain/gmail-patient-notification.js';
 import day8Worker from './day8-day7-entry.js';
@@ -170,6 +171,7 @@ export default {async fetch(request,env,executionContext){
   const url=new URL(request.url),path=url.pathname.replace(/\/+$/,'')||'/',ctx=context(request,env),shot=path.match(SHOT),apply=path.match(APPLY),commercialReassess=path.match(COMMERCIAL_REASSESS);
   try{
     requireRuntime(env,ctx);
+    const lab=await handleGalviLab(request,env,executionContext,'clinician');if(lab)return lab;
     if(path==='/api/v1/internal/qa/password-reset-mail'||path==='/api/v1/internal/qa/account-setup-mail'){
       if(ctx.environment!=='qa'||request.method!=='POST'||ctx.origin)throw new GVError('GV_NOT_FOUND','Route unavailable.',404);
       if(!gmailConfigured(env))throw new GVError('GV_EMAIL_UNAVAILABLE','QA mail delivery is unavailable.',503);

@@ -9,6 +9,8 @@
   },
   "vars": {
     "ENVIRONMENT": "qa",
+    "GALVILAB_ENABLED": "true",
+    "GALVILAB_UPLOAD_ENABLED": "false",
     "HUBSPOT_QA_ENABLED": "true",
     "FIXTURE_MODE": "true",
     "API_VERSION": "v1",
@@ -57,6 +59,9 @@
       "database_id": "cdf9042b-ab09-498a-ac66-010b6cce47d4",
       "migrations_dir": "migrations/day1"
     }
+  ],
+  "r2_buckets": [
+    { "binding": "GALVILAB_FILES", "bucket_name": "galvilab-evidence-qa" }
   ],
   "services": [
     {

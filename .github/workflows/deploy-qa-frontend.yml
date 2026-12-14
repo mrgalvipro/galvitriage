@@ -132,6 +132,15 @@ jobs:
       - name: Verify and deploy QA customer-access Worker
         run: |
           node --test tests/day7-customer-access.test.mjs tests/qa-account-setup-gate.test.mjs
+          node --test tests/galvilab-1a.test.mjs
+          # Additive QA-only migration runs before either customer/clinician Worker is deployed.
+          # Preserve the enrollment-bearing clinician config in Git; synthesize only non-secret additions on the runner.
+          jq '.vars.GALVILAB_ENABLED = "true" | .vars.GALVILAB_UPLOAD_ENABLED = "false" | .r2_buckets = [{"binding":"GALVILAB_FILES","bucket_name":"galvilab-evidence-qa"}]' wrangler.day8.json > wrangler.day8.galvilab.tmp.json
+          mv wrangler.day8.galvilab.tmp.json wrangler.day8.json
+          for config in wrangler.day7.json wrangler.day8.json; do
+            jq -e '.vars.ENVIRONMENT == "qa" and .vars.GALVILAB_UPLOAD_ENABLED == "false" and .d1_databases[0].database_name == "galvivault-0-5-qa" and .r2_buckets[0].bucket_name == "galvilab-evidence-qa"' "$config" > /dev/null
+          done
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.day7.json --file migrations/day1/0902_galvilab_intake.sql
           npx --yes wrangler@4.120.0 deploy --config wrangler.day8.json --keep-vars
           curl -fsS --retry 5 --retry-all-errors -H 'Content-Type: application/json' --data '{}' https://galvivault-day8-qa.mrgalvipro.workers.dev/api/v1/internal/qa/account-setup-mail
           npx --yes wrangler@4.120.0 deploy --config wrangler.day7.json --keep-vars

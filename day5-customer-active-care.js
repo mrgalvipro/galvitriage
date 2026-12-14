@@ -108,7 +108,9 @@
           }catch(error){status.textContent=error.message}
           finally{button.disabled=false}
         };
-        node.appendChild(form);
+        const labButton=document.createElement('button');labButton.type='button';labButton.textContent='Submit supporting evidence to GalviLab™';labButton.hidden=!window.GalviLab;
+        labButton.onclick=()=>window.GalviLab?.open({rx_id:rx.rx_id,title:rx.intervention_code||'Treatment progress',source_ref:form.elements.source.value,reporting_period:form.elements.period.value,summary:form.elements.summary.value});
+        form.append(labButton);node.appendChild(form);
       }
       lastActiveFingerprint=fingerprint;
       const status=node.querySelector('[data-day5-status]');
@@ -129,6 +131,7 @@
 
   function install(){
     ensureChartButtons();
+    window.addEventListener('galvilab:ready',()=>{const active=byId('galvichart-day5-active-care');if(active)for(const b of active.querySelectorAll('button'))if(b.textContent==='Submit supporting evidence to GalviLab™')b.hidden=false;});
     const observer=new MutationObserver((mutations)=>{
       ensureChartButtons();
       const chart=byId('galvichart-day4'),active=Boolean(chart?.classList.contains('active'));

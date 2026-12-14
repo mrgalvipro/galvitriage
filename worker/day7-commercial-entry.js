@@ -1,3 +1,4 @@
+import { handleGalviLab } from './routes/galvilab.js';
 import day7CustomerWorker from './day7-customer-entry.js';
 import { GVError, context, failure, headers, idempotencyKey, jsonBody, requireRuntime, success } from './day5-common.js';
 import {
@@ -54,6 +55,7 @@ export default {async fetch(request,env,executionContext){
   const url=new URL(request.url),path=url.pathname.replace(/\/+$/,'')||'/',ctx=context(request,env),systeme=path.match(SYSTEME);
   try{
     requireRuntime(env,ctx);
+    const lab=await handleGalviLab(request,env,executionContext,'customer');if(lab)return lab;
     if(request.method==='OPTIONS'&&(path.startsWith('/api/v1/day7/')||path.startsWith('/api/v1/integrations/systeme/')||path===STRIPE_TREATMENT))return new Response(null,{status:204,headers:headers(ctx)});
     if(path===STRIPE_TREATMENT&&request.method==='POST'){
       const data=await ingestStripeTreatmentWebhook(env,ctx,request);
