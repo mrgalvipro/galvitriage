@@ -58,6 +58,41 @@ test('file signature validation and scanner absence fail closed; no uploaded doc
   const s=await call(scope+'/submissions',{method:'POST',data:submission,key:'s-key'}),id=s.data.data.submission_id;env.GALVILAB_SCANNER=null;
   assert.equal((await call(scope+'/submissions/'+id+'/files',{method:'POST',data:multipart(),key:'file-key'})).status,503);assert.equal(objects.size,0);assert.equal((await call()).data.data.uploads_available,false);
 });
+// Synthetic structurally valid ZIP containers for OOXML signature checks (no executable content).
+function officeFixture(primary){
+  const names=['[Content_Types].xml',primary],local=[],central=[];let offset=0;
+  for(const name of names){const n=Buffer.from(name),body=Buffer.from('<root/>'),h=Buffer.alloc(30),c=Buffer.alloc(46);h.writeUInt32LE(0x04034b50);h.writeUInt16LE(20,4);h.writeUInt32LE(body.length,18);h.writeUInt32LE(body.length,22);h.writeUInt16LE(n.length,26);c.writeUInt32LE(0x02014b50);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt32LE(body.length,20);c.writeUInt32LE(body.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);local.push(h,n,body);central.push(c,n);offset+=h.length+n.length+body.length;}
+  const entries=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(names.length,8);end.writeUInt16LE(names.length,10);end.writeUInt32LE(entries.length,12);end.writeUInt32LE(offset,16);return Buffer.concat([...local,entries,end]);
+}
+test('QA-only quarantine intake accepts all agreed formats and stores every original without granting access',async()=>{
+  const {env,call,sqlite,objects}=fixture();env.GALVILAB_SCANNER=null;env.GALVILAB_QUARANTINE_INTAKE_ENABLED='true';
+  const state=(await call()).data.data;assert.equal(state.uploads_available,true);assert.equal(state.scanner_available,false);
+  const formats=[['test.pdf',bytes],['test.docx',officeFixture('word/document.xml')],['test.xlsx',officeFixture('xl/workbook.xml')],['test.csv',Buffer.from('status,value\nQA,1\n')],['test.jpg',Buffer.from([255,216,255,217])],['test.jpeg',Buffer.from([255,216,255,217])],['test.png',Buffer.from([137,80,78,71,13,10,26,10])]];
+  const create=async(key)=>(await call(scope+'/submissions',{method:'POST',data:{...submission,summary:'',expects_files:true},key})).data.data.submission_id;
+  const first=await create('files-five');assert.equal((await call()).data.data.submissions.find(x=>x.submission_id===first).status,'action_required');
+  const second=await create('files-two');const ids=[];
+  for(const [i,[name,data]] of formats.entries()){
+    const sid=i<5?first:second,key='file-'+i;const result=await call(scope+'/submissions/'+sid+'/files',{method:'POST',data:multipart(name,data),key});assert.equal(result.status,201,JSON.stringify(result.data));assert.equal(result.data.data.stored,true);assert.equal(result.data.data.scan_state,'quarantined');ids.push(result.data.data.file_id);
+    assert.equal((await call(scope+'/files/'+result.data.data.file_id)).status,404);assert.equal((await call('/api/v1/operator/galvilab/bmr_two/files/'+result.data.data.file_id)).status,404);
+    const retry=await call(scope+'/submissions/'+sid+'/files',{method:'POST',data:multipart(name,data),key});assert.equal(retry.data.data.file_id,result.data.data.file_id);
+  }
+  assert.equal(objects.size,7);assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM gv1_galvilab_events WHERE event_type='file_stored'").get().n,7);
+  assert.equal((await call(scope+'/submissions/'+first+'/files',{method:'POST',data:multipart('sixth.pdf'),key:'sixth'})).status,422);
+  assert.equal((await call(scope+'/submissions/'+second+'/files',{method:'POST',data:multipart('spoof.png',bytes),key:'spoof'})).status,422);
+  assert.equal((await call(scope+'/submissions/'+second+'/files',{method:'POST',data:multipart('empty.csv',new Uint8Array()),key:'empty'})).status,422);
+  assert.equal((await call(scope+'/submissions/'+second+'/files',{method:'POST',data:multipart('oversize.csv',new Uint8Array(10485761)),key:'oversize'})).status,422);
+  const l=(await call()).data.data;assert.equal(l.submissions.find(x=>x.submission_id===first).status,'processing');assert.equal(l.submissions.flatMap(x=>x.files).length,7);assert.ok(l.submissions.flatMap(x=>x.files).every(f=>f.stored===1&&f.scan_state==='quarantined'));assert.equal(JSON.stringify(l).includes('object_key'),false);
+  const review={decision:'supports',file_id:ids[0],claim_ref:'evi_claim',metric:'QA',observed_value:'1',reporting_period:'QA',source_locator:'Page 1',patient_summary:'Synthetic QA only'};
+  assert.equal((await call(scope+'/submissions/'+first+'/reviews',{method:'POST',data:review,key:'attempt-verify'})).status,404);assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM gv1_evidence_items').get().n,2);
+  env.ENVIRONMENT='production';assert.equal((await call()).data.data.uploads_available,false);assert.equal((await call(scope+'/submissions/'+second+'/files',{method:'POST',data:multipart(),key:'prod'})).status,503);
+});
+test('storage failure is not a successful receipt and can retry without a duplicate original',async()=>{
+  const {env,call,objects}=fixture();env.GALVILAB_SCANNER=null;env.GALVILAB_QUARANTINE_INTAKE_ENABLED='true';const id=(await call(scope+'/submissions',{method:'POST',data:{...submission,expects_files:true},key:'s-key'})).data.data.submission_id;
+  const head=env.GALVILAB_FILES.head;env.GALVILAB_FILES.head=async()=>null;
+  assert.equal((await call(scope+'/submissions/'+id+'/files',{method:'POST',data:multipart(),key:'retry'})).status,503);
+  assert.equal((await call()).data.data.submissions[0].files[0].stored,0);assert.equal((await call()).data.data.submissions[0].status,'action_required');
+  env.GALVILAB_FILES.head=head;const receipt=await call(scope+'/submissions/'+id+'/files',{method:'POST',data:multipart(),key:'retry'});assert.equal(receipt.status,201);assert.equal(receipt.data.data.stored,true);assert.equal(objects.size,1);
+});
 test('private original, quarantine and verification are governed, idempotent, and record-scoped',async()=>{
   const {env,call,sqlite,objects}=fixture();const s=await call(scope+'/submissions',{method:'POST',data:{...submission,clarification_ref:'evi_claim'},key:'s-key'}),id=s.data.data.submission_id;
   env.GALVILAB_SCANNER.fetch=async()=>new Response(null,{status:503});const file=await call(scope+'/submissions/'+id+'/files',{method:'POST',data:multipart(),key:'file-key'});assert.equal(file.status,201);assert.equal(file.data.data.scan_state,'quarantined');const fid=file.data.data.file_id;assert.equal((await call(scope+'/files/'+fid)).status,404);

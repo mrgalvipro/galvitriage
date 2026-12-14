@@ -10,7 +10,8 @@
   "vars": {
     "ENVIRONMENT": "qa",
     "GALVILAB_ENABLED": "true",
-    "GALVILAB_UPLOAD_ENABLED": "false",
+    "GALVILAB_UPLOAD_ENABLED": "true",
+    "GALVILAB_QUARANTINE_INTAKE_ENABLED": "true",
     "HUBSPOT_QA_ENABLED": "true",
     "FIXTURE_MODE": "true",
     "API_VERSION": "v1",
