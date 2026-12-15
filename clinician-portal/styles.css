@@ -57,3 +57,62 @@
 .ed-signal strong { color:#32665b; }
 #edScore output { display:block; font-weight:750; font-size:1.15rem; }
 @media(max-width:850px){.galviboard-page .ed-modules{grid-template-columns:minmax(0,1fr)}.galviboard-page .ed-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Executive clinical presentation: scoped to operator records and analytics. */
+@media screen {
+  body:not(.galviboard-page) {background:#f3f6f6;color:#142927;line-height:1.55;}
+  #chart,#operatingFounderChart,#prefounderChart {min-width:0;}
+  #chart .card,#chart form.action,#operatingFounderChart .card,#prefounderChart .card,
+  .galviboard-page .analytics-panel {
+    background:#fff;border:1px solid #dee6e7;border-radius:20px;
+    padding:clamp(16px,2.5vw,28px);margin:1rem 0;box-shadow:0 12px 32px #173a3410;
+  }
+  #chartTitle,#operatingFounderChart>h2,#prefounderChartTitle {font-size:clamp(1.45rem,3vw,2.1rem);letter-spacing:-.035em;line-height:1.2;margin:1.5rem 0 .8rem}
+  #chart h2,#chart h3,#operatingFounderChart h3,#prefounderChart h3,.analytics-panel h2 {letter-spacing:-.022em;line-height:1.25;margin:0 0 .65rem}
+  #chart h2,.analytics-panel h2 {font-size:clamp(1.15rem,2vw,1.45rem)}
+  #chart h3 {font-size:1.1rem}
+  #chart p,#operatingFounderChart p,#prefounderChart p {margin:.45rem 0;line-height:1.55}
+  #chart .small,#chart small,.analytics-panel .small {color:#496167;font-size:.87rem}
+  #chart .clinical-projection {display:grid;gap:.9rem;margin:1.1rem 0}
+  #chart .clinical-projection>.card,#chart .clinical-projection>h2 {margin:0}
+  #chart .record:not(.card),#chart .card .record,#operatingFounderChart .record,#prefounderChart .record {border:1px solid #dfe8e9;background:#f8fafb;border-radius:12px;padding:1rem;margin:.65rem 0;overflow-wrap:anywhere}
+  #chart .timeline-entry {border-left:4px solid #0b8879}
+  #chart .evidence-entry {border-left:4px solid #527d83}
+  #chart details {border:1px solid #dfe8e9;border-radius:10px;background:#f8fafb;margin:.55rem 0;padding:.7rem .9rem}
+  #chart summary {cursor:pointer;font-weight:650;color:#164e48;padding:.2rem 0}
+  #chart details[open] summary {margin-bottom:.55rem;border-bottom:1px solid #dfe8e9;padding-bottom:.55rem}
+  #chart #tabs {gap:.45rem;background:#fff;border:1px solid #dee6e7;border-radius:15px;padding:.65rem;margin:1rem 0;box-shadow:0 5px 18px #173a340c}
+  #chart #tabs button {border:1px solid #dae5e4;border-radius:9px;background:#f7faf9;color:#244841;font-size:.9rem;font-weight:650;min-height:42px;padding:.55rem .8rem}
+  #chart #tabs button:hover,#chart #tabs button:focus-visible,#chart #tabs button[aria-current="page"],#chart #tabs button[aria-selected="true"] {border-color:#087d70;background:#e1f2ee;color:#065f55}
+  #chart form.action {display:grid;gap:.85rem}
+  #chart form.action label {font-weight:600;font-size:.9rem;color:#25433f}
+  #chart input:not([type=checkbox]):not([type=radio]),#chart textarea,#chart select {border:1px solid #cbdcda;border-radius:9px;background:#fafcfb;color:#142927;padding:.75rem;min-height:42px}
+  #chart textarea {min-height:100px;resize:vertical}
+  #chart input[type=checkbox],#chart input[type=radio] {width:auto;accent-color:#078576}
+  #chart label:has(input[type=checkbox]),#chart label:has(input[type=radio]) {display:flex;align-items:flex-start;gap:.6rem}
+  #chart fieldset {border:1px solid #dfe8e9;border-radius:12px;padding:1rem;min-width:0}
+  #chart form.action button,#chart button:not(#tabs button) {border:1px solid #08685f;border-radius:9px;background:#08685f;color:#fff;font-weight:650;min-height:42px;padding:.65rem 1rem}
+  #chart form.action button {justify-self:start}
+  #chart button:disabled {opacity:.55;cursor:not-allowed}
+  #chart button:focus-visible,#chart input:focus-visible,#chart textarea:focus-visible,#chart select:focus-visible,#chart summary:focus-visible {outline:3px solid #267e99;outline-offset:2px}
+  #chart #galviClinicClinicalNavigator {border-left:4px solid #087d70;background:#fbfdfc}
+  #chart .msg:not(:empty) {background:#f0f6f5;padding:.65rem;border-radius:8px;overflow-wrap:anywhere}
+  .analytics-sources {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:1rem;margin:1rem 0}
+  .analytics-source {background:#f8fafb;border:1px solid #dfe8e9;border-radius:12px;padding:1rem;min-width:0;overflow-wrap:anywhere}
+  .analytics-source h3 {font-size:1.05rem;margin:0 0 .45rem}
+  .analytics-state {display:inline-block;background:#e9efee;color:#365650;font-size:.8rem;border-radius:20px;padding:.2rem .6rem;margin:.2rem 0 .6rem}
+  .analytics-source dl {margin:0}
+  .analytics-source dt {color:#496167;font-size:.86rem;margin-top:.65rem}
+  .analytics-source dd {margin:.15rem 0 .5rem;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+  .analytics-conversion {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:.8rem;margin:1rem 0}
+  .analytics-conversion>div {background:#f8fafb;border:1px solid #dfe8e9;border-radius:10px;padding:1rem}
+  .analytics-conversion span,.analytics-conversion strong {display:block}
+  .analytics-conversion span {color:#496167;font-size:.85rem}
+  .analytics-conversion strong {font-size:clamp(1.1rem,2vw,1.5rem);margin-top:.3rem;overflow-wrap:anywhere}
+}
+@media screen and (max-width:640px) {
+  #chart .card,#chart form.action,#operatingFounderChart .card,#prefounderChart .card {padding:1rem;border-radius:14px}
+  #chart #tabs button {flex:1 1 auto}
+  #chart form.action button {width:100%}
+}
