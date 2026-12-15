@@ -179,3 +179,51 @@ test('Day 3 closed-loop runtime remains inherited, not replaced',()=>{
   assert.ok(projection.includes('return upstream;'));
   assert.ok(identity.includes('day4.fetch(request, compatibleEnv, ctx)'));
 });
+
+// Exercise the same DOM event handlers and staging queue used by the shipped browser adapter.
+function labFormFixture(){
+  const element=()=>({children:[],textContent:'',disabled:false,hidden:false,style:{},append(...children){this.children.push(...children)},replaceChildren(){this.children=[]},setAttribute(name,value){this[name]=value}});
+  const add=element(),list=element(),count=element(),feedback=element(),submit=element(),status=element();
+  const picker={files:[],value:'',disabled:false,click(){this.opened=true}};
+  const form={elements:{files:picker,title:{value:''},category:{value:'Other'},summary:{value:'Synthetic QA'},source_ref:{value:''},reporting_period:{value:''},consent:{checked:true}},dataset:{},removed:false,remove(){this.removed=true},querySelector(s){return {'[data-lab-add-files]':add,'[data-lab-file-list]':list,'[data-lab-file-count]':count,'[data-lab-file-feedback]':feedback,'button[type=submit]':submit,'[role=status]':status}[s]}};
+  const source=browser.slice(browser.indexOf('  function createGalviLabAttachmentQueue('),browser.indexOf('  let labEpoch=0;'));
+  const create=runInNewContext(source+'\ncreateGalviLabAttachmentQueue',{document:{createElement:element}});
+  const attachments=create(form);
+  const choose=(...files)=>{picker.files=files;picker.value='selected';picker.onchange();assert.equal(picker.value,'','native picker resets so subsequent selection can accumulate')};
+  const file=(name,size=100,lastModified=1)=>({name,size,lastModified});
+  return {form,queue:attachments,picker,add,list,count,feedback,submit,status,choose,file};
+}
+
+test('GalviLab sequential and collective file choices accumulate with count, duplicate detection, safe removal and no form submission',()=>{
+  const f=labFormFixture(),a=f.file('a.pdf'),b=f.file('b.docx'),c=f.file('c.xlsx'),d=f.file('d.csv'),e=f.file('e.png');
+  f.add.onclick();assert.equal(f.picker.opened,true);
+  f.choose(a);assert.equal(f.count.textContent,'1 of 5 files attached');assert.equal(f.form.elements.title.value,'a.pdf');
+  f.choose(b,c);assert.equal(f.count.textContent,'3 of 5 files attached');
+  f.choose(a,d,e,f.file('sixth.jpg'));assert.equal(f.count.textContent,'5 of 5 files attached');assert.equal(f.add.disabled,true);
+  assert.match(f.feedback.textContent,/already attached/);assert.match(f.feedback.textContent,/five-file limit reached/);
+  assert.deepEqual(Array.from(f.queue.getFiles(),x=>x.name),['a.pdf','b.docx','c.xlsx','d.csv','e.png']);
+  assert.equal(f.list.children[1].children[1].type,'button');
+  f.list.children[0].children[1].onclick();assert.equal(f.form.elements.title.value,'b.docx');assert.equal(f.add.disabled,false);
+  f.form.elements.title.value='My custom title';f.choose(f.file('f.jpeg'));assert.equal(f.form.elements.title.value,'My custom title');
+  assert.equal(f.count.textContent,'5 of 5 files attached');assert.equal(f.form.removed,false);assert.equal(f.submit.disabled,false);
+});
+
+test('GalviLab staging rejects invalid, empty and oversized files; locked queue protects a partially sent submission',()=>{
+  const f=labFormFixture();f.choose(f.file('bad.exe'),f.file('empty.csv',0),f.file('big.pdf',10485761),f.file('okay.jpg',10485760));
+  assert.equal(f.count.textContent,'1 of 5 files attached');assert.match(f.feedback.textContent,/bad.exe/);assert.match(f.feedback.textContent,/empty.csv/);assert.match(f.feedback.textContent,/big.pdf/);
+  f.queue.setLocked(true);assert.equal(f.add.disabled,true);assert.equal(f.list.children[0].children[1].disabled,true);
+  f.list.children[0].children[1].onclick();f.choose(f.file('extra.png'));assert.equal(f.queue.getFiles().length,1);
+  f.queue.setLocked(false);f.list.children[0].children[1].onclick();assert.equal(f.count.textContent,'0 of 5 files attached');assert.equal(f.list.hidden,true);
+});
+
+test('GalviLab staging sends no requests until Submit; a mixed selection and retry reuse a single submission and file keys',async()=>{
+  const f=labFormFixture(),requests=[];let failOnce=true,uuid=0,refresh=0;
+  const start=browser.indexOf('      form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector(\'button[type=submit]\')');
+  const end=browser.indexOf('\n    }\n    open.onclick',start);assert.ok(start>0&&end>start);
+  const ctx={form:f.form,attachments:f.queue,draft:null,prefill:{request_id:'req_test'},crypto:{randomUUID:()=>String(++uuid)},FormData:class {append(k,v){this.file=v}},node:{},renderGalviLab:async()=>{refresh++},labAPI:async(path,options)=>{requests.push({path,key:options.key,file:options.body.file?.name,body:options.body});if(path==='/submissions')return {submission_id:'sub_test'};if(options.body.file?.name==='b.docx'&&failOnce){failOnce=false;throw Error('Temporary transport failure')}return {stored:true}}};
+  runInNewContext(browser.slice(start,end),ctx);
+  f.choose(f.file('a.pdf'));f.choose(f.file('b.docx'),f.file('c.xlsx'));assert.equal(requests.length,0);
+  await f.form.onsubmit({preventDefault(){}});assert.equal(f.status.textContent,'Temporary transport failure');assert.equal(f.add.disabled,true);
+  await f.form.onsubmit({preventDefault(){}});assert.equal(requests.filter(x=>x.path==='/submissions').length,1);assert.equal(requests[0].body.request_id,'req_test');assert.equal(requests[0].body.expects_files,true);
+  assert.ok(requests.slice(1).every(x=>x.path==='/submissions/sub_test/files'));assert.equal(requests[1].key,requests[3].key);assert.equal(requests[2].key,requests[4].key);assert.equal(requests.at(-1).file,'c.xlsx');assert.equal(refresh,1);assert.equal(f.form.removed,true);
+});

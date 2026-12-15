@@ -276,6 +276,47 @@
     const r=await fetch(BASE+'/api/v1/galvilab/customer'+path,{method,headers:h,body,cache:'no-store'});
     if(binary&&r.ok)return r.blob();const p=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(p.error?.message||'GalviLab is unavailable.'),{status:r.status});return p.data;
   }
+  // Local-only attachment staging. Choosing or removing a file never creates a submission.
+  function createGalviLabAttachmentQueue(form){
+    const picker=form.elements.files;
+    if(!picker)return null;
+    const add=form.querySelector('[data-lab-add-files]'),list=form.querySelector('[data-lab-file-list]'),count=form.querySelector('[data-lab-file-count]'),feedback=form.querySelector('[data-lab-file-feedback]');
+    let files=[],locked=false,autoTitle='';
+    const identity=f=>JSON.stringify([f.name,f.size,f.lastModified]);
+    const valid=f=>f.size>0&&f.size<=10485760&&/\.(pdf|docx|xlsx|csv|jpe?g|png)$/i.test(f.name);
+    function updateTitle(){
+      const title=form.elements.title;
+      if(!title.value.trim()||title.value===autoTitle){autoTitle=files[0]?.name.slice(0,160)||'';title.value=autoTitle;}
+    }
+    function render(){
+      count.textContent=`${files.length} of 5 files attached`;
+      list.replaceChildren();list.hidden=!files.length;
+      add.disabled=locked||files.length>=5;picker.disabled=add.disabled;
+      for(const [index,file] of files.entries()){
+        const item=document.createElement('li'),name=document.createElement('span'),remove=document.createElement('button');
+        name.textContent=`${file.name} (${file.size<1024?`${file.size} B`:`${(file.size/1024).toFixed(1)} KB`}) `;name.style.overflowWrap='anywhere';
+        remove.type='button';remove.textContent='Remove';remove.setAttribute('aria-label',`Remove ${file.name}`);remove.disabled=locked;
+        remove.onclick=()=>{if(locked)return;files.splice(index,1);feedback.textContent='';updateTitle();render();};
+        item.append(name,remove);list.append(item);
+      }
+    }
+    add.onclick=()=>{if(!locked&&files.length<5)picker.click();};
+    picker.onchange=()=>{
+      const chosen=Array.from(picker.files||[]);picker.value='';
+      if(locked)return;
+      const issues=[];
+      for(const file of chosen){
+        if(!valid(file)){issues.push(`${file.name}: unsupported, empty or larger than 10 MB`);continue;}
+        if(files.some(existing=>identity(existing)===identity(file))){issues.push(`${file.name}: already attached`);continue;}
+        if(files.length>=5){issues.push(`${file.name}: five-file limit reached`);continue;}
+        files.push(file);
+      }
+      feedback.textContent=issues.length?`Not added: ${issues.join('; ')}.`:'';
+      updateTitle();render();
+    };
+    render();
+    return {getFiles:()=>files.slice(),setLocked(value){locked=Boolean(value);render();}};
+  }
   let labEpoch=0;
   async function renderGalviLab(node){
     const epoch=++labEpoch;let data;try{data=await labAPI();}catch{return;}if(epoch!==labEpoch||!node.isConnected||!node.querySelector('.gchart-grid'))return;
@@ -287,12 +328,12 @@
     const results=document.createElement('div');card.append(results);addText(results,'h4','Submission history');if(!data.submissions.length)addText(results,'p','No evidence submitted yet.');
     const states={awaiting_review:'Awaiting review',processing:'Received — security check pending',reviewed:'Reviewed',additional_information_needed:'Additional information needed',action_required:'Action required'};
     for(const s of data.submissions){const row=document.createElement('div');addText(row,'p',`${s.title} · ${new Date(s.created_at).toLocaleDateString()} · ${states[s.status]||s.status}`);for(const f of s.files){const item=document.createElement('p');item.textContent=`${f.original_name} · ${!f.stored?'Upload incomplete — retry':f.scan_state==='available'?'Available':f.scan_state==='quarantined'?'Received — security check pending':'Action required'}`;if(f.scan_state==='available'){const a=document.createElement('button');a.type='button';a.textContent='Download original';a.onclick=async()=>{try{const blob=await labAPI('/files/'+encodeURIComponent(f.file_id),{binary:true});const link=document.createElement('a');const url=URL.createObjectURL(blob);link.href=url;link.download=f.original_name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){item.append(document.createTextNode(' '+e.message));}};item.append(' ',a);}row.append(item);}for(const review of s.reviews)addText(row,'p',review.patient_summary);if(s.reassessment_required)addText(row,'p','A verified observation has been added to your record for Business Physician reassessment. Your current assessment remains in effect until reviewed.');results.append(row);}
-    function showForm(prefill={}){card.querySelector('form')?.remove();const form=document.createElement('form');form.innerHTML=`<label>Evidence title<input name="title" maxlength="160" required></label><label>Category<select name="category"></select></label><label>What would you like us to understand?<textarea name="summary" maxlength="2000"></textarea></label><label>Source or report reference<input name="source_ref" maxlength="300"></label><label>Reporting period<input name="reporting_period" maxlength="120"></label>${data.uploads_available?'<label>Supporting files (up to 5 files, 10 MB each)<input type="file" name="files" accept=".pdf,.docx,.xlsx,.csv,.jpg,.jpeg,.png" multiple></label><p>PDF, DOCX, XLSX, CSV, JPG/JPEG and PNG. Originals are securely stored; downloading and clinical review of files require security clearance.</p>':'<p>Document upload is not yet available. You can submit written evidence now.</p>'}<label><input type="checkbox" name="consent" required> I am authorized to share this information for business care.</label><button type="submit">Submit evidence</button><p role="status" aria-live="polite"></p>`;
-      for(const c of data.categories){const o=document.createElement('option');o.value=o.textContent=c;form.elements.category.append(o);}for(const field of ['title','reporting_period','summary','source_ref'])if(prefill[field])form.elements[field].value=prefill[field];form.elements.category.value=prefill.rx_id?'Treatment progress':'Other';card.insertBefore(form,requests);form.elements.title.focus();let draft=null;const picker=form.elements.files;if(picker)picker.onchange=()=>{const first=picker.files[0];if(first&&!form.elements.title.value.trim())form.elements.title.value=first.name.slice(0,160);};
-      form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button'),status=form.querySelector('[role=status]'),files=[...(form.elements.files?.files||[])];if(files.length>5||files.some(f=>f.size<1||f.size>10485760||!/(\.pdf|\.docx|\.xlsx|\.csv|\.jpe?g|\.png)$/i.test(f.name))){status.textContent='Choose up to five non-empty PDF, DOCX, XLSX, CSV, JPG/JPEG or PNG files, 10 MB each.';return;}
+    function showForm(prefill={}){const current=card.querySelector('form');if(current?.dataset.labSubmitting==='true')return;current?.remove();const form=document.createElement('form');form.innerHTML=`<label>Evidence title<input name="title" maxlength="160" required></label><label>Category<select name="category"></select></label><label>What would you like us to understand?<textarea name="summary" maxlength="2000"></textarea></label><label>Source or report reference<input name="source_ref" maxlength="300"></label><label>Reporting period<input name="reporting_period" maxlength="120"></label>${data.uploads_available?'<div data-lab-attachments><p>Supporting files (up to 5 files, 10 MB each)</p><button type="button" data-lab-add-files>Add supporting files</button><input type="file" name="files" accept=".pdf,.docx,.xlsx,.csv,.jpg,.jpeg,.png" multiple hidden><p data-lab-file-count aria-live="polite">0 of 5 files attached</p><ul data-lab-file-list hidden></ul><p data-lab-file-feedback aria-live="polite"></p></div><p>PDF, DOCX, XLSX, CSV, JPG/JPEG and PNG. Originals are securely stored; downloading and clinical review of files require security clearance.</p>':'<p>Document upload is not yet available. You can submit written evidence now.</p>'}<label><input type="checkbox" name="consent" required> I am authorized to share this information for business care.</label><button type="submit">Submit evidence</button><p role="status" aria-live="polite"></p>`;
+      for(const c of data.categories){const o=document.createElement('option');o.value=o.textContent=c;form.elements.category.append(o);}for(const field of ['title','reporting_period','summary','source_ref'])if(prefill[field])form.elements[field].value=prefill[field];form.elements.category.value=prefill.rx_id?'Treatment progress':'Other';card.insertBefore(form,requests);form.elements.title.focus();let draft=null;const attachments=createGalviLabAttachmentQueue(form);
+      form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button[type=submit]'),status=form.querySelector('[role=status]'),files=attachments?.getFiles()||[];if(b.disabled)return;if(files.length>5||files.some(f=>f.size<1||f.size>10485760||!/(\.pdf|\.docx|\.xlsx|\.csv|\.jpe?g|\.png)$/i.test(f.name))){status.textContent='Choose up to five non-empty PDF, DOCX, XLSX, CSV, JPG/JPEG or PNG files, 10 MB each.';return;}
         const payload={title:form.elements.title.value,category:form.elements.category.value,summary:form.elements.summary.value,source_ref:form.elements.source_ref.value,reporting_period:form.elements.reporting_period.value,consent:form.elements.consent.checked,expects_files:files.length>0,...(prefill.request_id?{request_id:prefill.request_id}:{}),...(prefill.rx_id?{rx_id:prefill.rx_id}:{})};
-        if(!payload.summary.trim()&&!files.length){status.textContent='Add an explanation or supporting file.';return;}const signature=JSON.stringify([payload,files.map(f=>[f.name,f.size,f.lastModified])]);if(draft&&draft.signature!==signature&&draft.id){status.textContent='Retry the original submission or close the form and begin a new submission.';return;}if(!draft||draft.signature!==signature)draft={signature,key:'gl-'+crypto.randomUUID(),fileKeys:files.map(()=> 'gl-'+crypto.randomUUID())};b.disabled=true;status.textContent='Submitting evidence securely…';
-        try{if(!draft.id)draft.id=(await labAPI('/submissions',{method:'POST',body:payload,key:draft.key})).submission_id;for(let i=0;i<files.length;i++){status.textContent=`Uploading file ${i+1} of ${files.length}…`;const fd=new FormData();fd.append('file',files[i]);const result=await labAPI('/submissions/'+draft.id+'/files',{method:'POST',body:fd,key:draft.fileKeys[i]});if(!result.stored)throw new Error('Original storage could not be confirmed. Retry this submission.');}form.remove();await renderGalviLab(node);}catch(err){status.textContent=err.message;}finally{b.disabled=false;}};
+        if(!payload.summary.trim()&&!files.length){status.textContent='Add an explanation or supporting file.';return;}const signature=JSON.stringify([payload,files.map(f=>[f.name,f.size,f.lastModified])]);if(draft&&draft.signature!==signature&&draft.id){status.textContent='Retry the original submission or close the form and begin a new submission.';return;}if(!draft||draft.signature!==signature)draft={signature,key:'gl-'+crypto.randomUUID(),fileKeys:files.map(()=> 'gl-'+crypto.randomUUID())};b.disabled=true;form.dataset.labSubmitting='true';attachments?.setLocked(true);status.textContent='Submitting evidence securely…';
+        try{if(!draft.id)draft.id=(await labAPI('/submissions',{method:'POST',body:payload,key:draft.key})).submission_id;for(let i=0;i<files.length;i++){status.textContent=`Uploading file ${i+1} of ${files.length}…`;const fd=new FormData();fd.append('file',files[i]);const result=await labAPI('/submissions/'+draft.id+'/files',{method:'POST',body:fd,key:draft.fileKeys[i]});if(!result.stored)throw new Error('Original storage could not be confirmed. Retry this submission.');}form.remove();await renderGalviLab(node);}catch(err){status.textContent=err.message;}finally{b.disabled=false;form.dataset.labSubmitting='false';attachments?.setLocked(Boolean(draft?.id));}};
     }
     open.onclick=()=>showForm();window.GalviLab=Object.freeze({open:prefill=>{if(!card.isConnected)return false;showForm(prefill);card.scrollIntoView({behavior:'smooth',block:'start'});return true;}});window.dispatchEvent(new Event('galvilab:ready'));
   }
