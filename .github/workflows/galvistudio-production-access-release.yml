@@ -2,7 +2,7 @@ name: GalviStudio production direct access release
 on:
   push:
     branches: [main]
-    paths: [.github/workflows/galvistudio-production-access-release.yml, wrangler.production.jsonc, wrangler.production-galvivault.jsonc, worker/production-email-canary.js, worker/domain/day7-customer-access-service.js, day1-prefounder-customer.js, tests/day1-foundation.test.mjs, tests/day6-critical-path.test.mjs, tests/day2-worker.test.mjs, tests/session-continuity.test.mjs, tests/galvianalytics-visitor-attribution.test.mjs, worker/production-galvivault-integration.js, worker/routes/operator-workspace.js, worker/production-entry.js, index.html, scripts/day7b-build-production-frontend.mjs, scripts/assert-tag-free-care.mjs, clinician-portal/day7-galviboard.js, worker/domain/day7-galviboard-service.js, worker/domain/galvianalytics-external.js, tests/day7-galviboard-executive-queue.test.mjs]
+    paths: [.github/workflows/galvistudio-production-access-release.yml, worker/routes/galvilab.js, worker/day5-customer-context-entry.js, day4-galvichart-browser.js, clinician-portal/app.js, migrations/day1/0903_galvilab_intake.sql, tests/galvilab-1a.test.mjs, wrangler.production.jsonc, wrangler.production-galvivault.jsonc, worker/production-email-canary.js, worker/domain/day7-customer-access-service.js, day1-prefounder-customer.js, tests/day1-foundation.test.mjs, tests/day6-critical-path.test.mjs, tests/day2-worker.test.mjs, tests/session-continuity.test.mjs, tests/galvianalytics-visitor-attribution.test.mjs, worker/production-galvivault-integration.js, worker/routes/operator-workspace.js, worker/production-entry.js, index.html, scripts/day7b-build-production-frontend.mjs, scripts/assert-tag-free-care.mjs, clinician-portal/day7-galviboard.js, worker/domain/day7-galviboard-service.js, worker/domain/galvianalytics-external.js, tests/day7-galviboard-executive-queue.test.mjs]
 permissions:
   contents: read
 concurrency:
@@ -33,6 +33,9 @@ jobs:
           cmp wrangler.production.jsonc wrangler.production-galvivault.jsonc
           node --test tests/production-galvivault-integration.test.mjs tests/production-inline-login.test.mjs
           npm run day7b:gate
+          node --test tests/galvilab-1a.test.mjs
+          node --check clinician-portal/app.js
+          jq -e '.vars.GALVILAB_ENABLED=="true" and .vars.GALVILAB_UPLOAD_ENABLED=="false" and .vars.GALVILAB_QUARANTINE_INTAKE_ENABLED=="false" and ((.r2_buckets // [])|length)==0' wrangler.production-galvivault.jsonc
           node --test tests/galvianalytics-clarity.test.mjs tests/day7-galviboard-executive-queue.test.mjs tests/day7-galviboard-growth-modules.test.mjs
           node --check clinician-portal/day7-galviboard.js
           npm run day7b:build-production-frontend
@@ -59,6 +62,12 @@ jobs:
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day8/0008_customer_360_grants.sql
           npx --yes wrangler@4.120.0 d1 execute DB --remote --config wrangler.production-galvivault.jsonc --file migrations/day8/0009_prefounder_confirmed_treatment_start.sql
           curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/galvicare-0-5-production/settings" | jq -e 'if .success then [.result.bindings[]?.name] as $names | ["GALVIANALYTICS_GOOGLE_CLIENT_ID","GALVIANALYTICS_GOOGLE_CLIENT_SECRET","GALVIANALYTICS_GOOGLE_REFRESH_TOKEN","GALVIANALYTICS_GOOGLE_ACCESS_TOKEN","GALVIANALYTICS_GA4_PROPERTY_ID","GALVIANALYTICS_SEARCH_CONSOLE_SITE","GALVIANALYTICS_CLARITY_API_TOKEN","HUBSPOT_PRIVATE_APP_TOKEN"] | map(. as $n | {binding:$n,present:($names|index($n)!=null)}) else error("Could not inspect binding presence") end'
+      - name: Apply GalviLab additive production schema
+        run: |
+          set -euo pipefail
+          cfg=wrangler.production-galvivault.jsonc
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config "$cfg" --file migrations/day1/0903_galvilab_intake.sql
+          npx --yes wrangler@4.120.0 d1 execute DB --remote --config "$cfg" --command "SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN ('gv1_galvilab_requests','gv1_galvilab_submissions','gv1_galvilab_files','gv1_galvilab_reviews','gv1_galvilab_events')" --json | jq -e '.[0].results[0].count==5'
       - name: Upload and explicitly promote one version
         run: |
           set -euo pipefail
@@ -119,6 +128,11 @@ jobs:
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/galviboard")" = 401
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/commercial-reassessment-queue")" = 401
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/galviboard/customer-360/operating/release-probe")" = 401
+            grep -Fq "Submit to GalviLab" /tmp/intake
+            curl -fsS "$base/operator/app.js" -o /tmp/labclinician
+            grep -Fq "galvilab-clinician" /tmp/labclinician
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/galvilab/customer")" = 401
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/operator/galvilab/release-probe")" = 401
             echo "Smoke $attempt passed for $new"
           done
           trap - ERR

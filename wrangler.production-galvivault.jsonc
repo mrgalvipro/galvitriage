@@ -17,7 +17,10 @@
     "MIN_SCHEMA_VERSION": "0006",
     "ALLOWED_ORIGIN": "https://www.galvipro.com",
     "ALLOWED_ORIGINS": "https://www.galvipro.com,https://galvipro.com,https://mrgalvipro.github.io",
-    "HUBSPOT_ENABLED": "true"
+    "HUBSPOT_ENABLED": "true",
+    "GALVILAB_ENABLED": "true",
+    "GALVILAB_UPLOAD_ENABLED": "false",
+    "GALVILAB_QUARANTINE_INTAKE_ENABLED": "false"
   },
   "d1_databases": [
     {

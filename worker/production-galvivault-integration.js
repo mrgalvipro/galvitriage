@@ -1,3 +1,4 @@
+import { handleGalviLab } from './routes/galvilab.js';
 import {productionEmailCanary} from './production-email-canary.js';
 import productionWorker from './production-entry.js';
 import canonicalWorker from './day2.js';
@@ -121,6 +122,12 @@ export default {
         }
       : {};
 
+    // GalviLab uses the existing production session and clinician identity authority.
+    if (bridgeEnabled && /^\/api\/v1\/(galvilab\/customer|operator\/galvilab)(?:\/|$)/.test(url.pathname)) {
+      const kind=url.pathname.startsWith('/api/v1/operator/')?'clinician':'customer';
+      const labEnv={...env,ALLOWED_ORIGINS:[env.ALLOWED_ORIGINS,env.ALLOWED_ORIGIN,'https://galvicare-0-5-production.mrgalvipro.workers.dev'].filter(Boolean).join(',')};
+      return withHeaders(await handleGalviLab(request,labEnv,ctx,kind),runtimeHeaders);
+    }
     if (bridgeEnabled && url.pathname === '/galvicare' && ['GET','HEAD'].includes(request.method) && env.ASSETS) {
       return withHeaders(await env.ASSETS.fetch(request),runtimeHeaders);
     }

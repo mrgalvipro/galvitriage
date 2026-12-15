@@ -89,7 +89,7 @@ async function scopedChartRequest(request,env){
   return {canonical,request:new Request(request.url,{method:'POST',headers,body:JSON.stringify({...body,context_id:canonical.context.context_id})})};
 }
 
-async function authorizedCustomerChart(request,env,executionContext){
+export async function authorizedCustomerChart(request,env,executionContext){
   const canonical=await resolveCustomerRecord(request,env);
   const headers=new Headers({
     Accept:'application/json',
