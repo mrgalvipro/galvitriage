@@ -3,12 +3,15 @@ const clean=v=>String(v??'').trim();
 const metric=v=>Number.isFinite(Number(v))&&v!==null&&v!==''?Number(v):null;
 async function request(url,token,body){
   const r=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(5000)});
-  if(!r.ok)throw new Error('provider_error');
+  if(!r.ok)throw Object.assign(new Error('provider_error'),{httpStatus:r.status});
   return r.json();
 }
-async function source(config,fn){
+async function source(config,fn,diagnostic){
   if(!config)return {state:'not_configured',metrics:null};
-  try{return {state:'available',metrics:await fn()};}catch{return {state:'unavailable',metrics:null};}
+  try{return {state:'available',metrics:await fn()};}catch(error){
+    if(diagnostic)diagnostic.http_status=Number.isInteger(error?.httpStatus)?error.httpStatus:null;
+    return {state:'unavailable',metrics:null};
+  }
 }
 // Provider quota is 10 requests/day/project. A D1 lease limits each environment
 // to one refresh per six hours; no token or provider payload is persisted.
@@ -56,10 +59,10 @@ function googleReportingCredentials(env) {
 }
 
 async function googleReportingToken(env, credentials) {
-  if (!credentials) return clean(env.GALVIANALYTICS_GOOGLE_ACCESS_TOKEN);
+  if (!credentials) return {token:clean(env.GALVIANALYTICS_GOOGLE_ACCESS_TOKEN),diagnostic:{state:'static_token',scopes:null}};
 
   const cached = googleTokens.get(env);
-  if (cached && cached.expiresAt > Date.now()) return cached.token;
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
   if (cached?.pending) return cached.pending;
 
   const exchange = async () => {
@@ -73,7 +76,11 @@ async function googleReportingToken(env, credentials) {
       }),
       signal: AbortSignal.timeout(5000)
     });
-    if (!response.ok) throw new Error('google_reporting_authorization_failed');
+    if (!response.ok) {
+      const payload=await response.json().catch(()=>null);
+      const known=['invalid_grant','invalid_client','invalid_scope','unauthorized_client','access_denied'];
+      throw Object.assign(new Error('google_reporting_authorization_failed'),{diagnostic:{state:'rejected',http_status:response.status,error:known.includes(payload?.error)?payload.error:'other'}});
+    }
 
     const result = await response.json();
     const token = clean(result.access_token);
@@ -81,8 +88,10 @@ async function googleReportingToken(env, credentials) {
 
     const expiresIn = Number(result.expires_in);
     const cacheMs = Number.isFinite(expiresIn) ? Math.max(0, expiresIn - 60) * 1000 : 0;
-    googleTokens.set(env, { token, expiresAt: Date.now() + cacheMs });
-    return token;
+    const scopes=typeof result.scope==='string'?result.scope.split(/\s+/):null;
+    const diagnostic={state:'refreshed',scopes:scopes&&{ga4:scopes.includes('https://www.googleapis.com/auth/analytics.readonly'),search_console:scopes.includes('https://www.googleapis.com/auth/webmasters.readonly')}};
+    googleTokens.set(env, { result:{token,diagnostic}, expiresAt: Date.now() + cacheMs });
+    return {token,diagnostic};
   };
 
   const pending = exchange().catch(error => {
@@ -103,6 +112,7 @@ export async function externalExecutiveMetrics(env,now=new Date()){
   const googleToken = ga4Configured || searchConsoleConfigured
     ? googleReportingToken(env, credentials)
     : null;
+  const ga4Diagnostic={},searchDiagnostic={};
   const [ga4,search_console,hubspot,clarity]=await Promise.all([
     source(ga4Configured,async()=>{
       const report = {
@@ -112,18 +122,24 @@ export async function externalExecutiveMetrics(env,now=new Date()){
       if (env.ENVIRONMENT === 'production' && property === '400860736') {
         report.dimensionFilter = {filter:{fieldName:'streamId',stringFilter:{matchType:'EXACT',value:'5958778085'}}};
       }
-      const p=await request('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',await googleToken,report);
+      const p=await request('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',(await googleToken).token,report);
       const v=p.rows?.[0]?.metricValues||[];return {sessions:metric(v[0]?.value),total_users:metric(v[1]?.value),engaged_sessions:metric(v[2]?.value)};
-    }),
+    },ga4Diagnostic),
     source(searchConsoleConfigured,async()=>{
-      const p=await request('https://searchconsole.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(site)+'/searchAnalytics/query',await googleToken,{startDate:date(10),endDate:date(4),rowLimit:1});
+      const p=await request('https://searchconsole.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(site)+'/searchAnalytics/query',(await googleToken).token,{startDate:date(10),endDate:date(4),rowLimit:1});
       const r=p.rows?.[0];return {clicks:metric(r?.clicks),impressions:metric(r?.impressions),ctr:metric(r?.ctr),position:metric(r?.position)};
-    }),
+    },searchDiagnostic),
     source(hub,async()=>{
       const p=await request('https://api.hubapi.com/crm/v3/objects/contacts/search',hub,{limit:1,properties:[],filterGroups:[{filters:[{propertyName:'createdate',operator:'GTE',value:String(now.getTime()-7*86400000)}]}]});
       return {new_contacts_7d:metric(p.total)};
     }),
     claritySnapshot(env,now)
   ]);
-  return {as_of,environment:env.ENVIRONMENT,ga4,search_console,hubspot,clarity,identity_linkage:{state:'not_integrated'},coverage:'aggregate_only_no_personal_data'};
+  const reporting={as_of,environment:env.ENVIRONMENT,ga4,search_console,hubspot,clarity,identity_linkage:{state:'not_integrated'},coverage:'aggregate_only_no_personal_data'};
+  if(env.ENVIRONMENT==='production'){
+    const oauth=googleToken?await googleToken.then(result=>result.diagnostic,error=>error?.diagnostic||{state:'failed'}):{state:'not_configured'};
+    reporting.google_diagnostic={oauth,ga4:{state:ga4.state,...ga4Diagnostic},search_console:{state:search_console.state,...searchDiagnostic}};
+  }
+  return reporting;
 }
+
