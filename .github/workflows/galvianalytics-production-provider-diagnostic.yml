@@ -1,0 +1,63 @@
+name: GalviAnalytics production provider diagnostic
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/galvianalytics-production-provider-diagnostic.yml]
+permissions:
+  contents: read
+concurrency:
+  group: galvicare-galvivault-production-promotion
+  cancel-in-progress: false
+jobs:
+  probe:
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Google reporting with expiring release operator
+        run: |
+          node --input-type=module <<'NODE'
+          import {randomBytes,createHash,randomUUID,webcrypto} from 'node:crypto';
+          import {spawnSync} from 'node:child_process';
+          const base='https://galvicare-0-5-production.mrgalvipro.workers.dev';
+          const access=await fetch(base+'/access');
+          if(!access.ok||!(await access.text()).includes('Secure GalviChart access'))throw Error('Production access not stable');
+          const suffix=randomUUID().replaceAll('-',''),id='op_prod_oauth_'+suffix,cred='cred_prod_oauth_'+suffix,email='prod-oauth+'+suffix+'@example.invalid',invite=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(invite).digest('base64url'),ts=new Date().toISOString(),expiry=new Date(Date.now()+300000).toISOString();
+          const q=x=>"'"+String(x).replaceAll("'","''")+"'";
+          function sql(statement){const r=spawnSync('npx',['--yes','wrangler@4.120.0','d1','execute','DB','--remote','--config','wrangler.production-galvivault.jsonc','--command',statement,'--json'],{encoding:'utf8'});if(r.status!==0)throw Error('Bounded canary database operation failed');return JSON.parse(r.stdout);}
+          const keys=await webcrypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+          let cookie='';
+          try{
+            sql('INSERT INTO gv8_operator_invitations(invitation_hash,operator_id,email_normalized,display_name,role,expires_at,used_at,created_at,created_by) VALUES('+[hash,id,email,'Production OAuth readiness canary','business_physician',expiry].map(q).join(',')+',NULL,'+q(ts)+',\'production_release_canary\')');
+            const enrolled=await fetch(base+'/api/v1/operator/auth/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,enrollment_token:invite,credential_id:cred,public_jwk:await webcrypto.subtle.exportKey('jwk',keys.publicKey)}),redirect:'error'});
+            if(enrolled.status!==201)throw Error('Operator enrollment HTTP '+enrolled.status);
+            cookie=(enrolled.headers.get('set-cookie')||'').split(';')[0];
+            if(!cookie.startsWith('gv8_session='))throw Error('No operator session');
+            const path='/api/v1/operator/galviboard';
+            if((await fetch(base+path,{redirect:'error'})).status!==401)throw Error('Anonymous reporting access was not denied');
+            let observed=false;
+            for(let i=0;i<20;i++){
+              const board=await fetch(base+path,{headers:{Cookie:cookie},redirect:'error'});
+              if(!board.ok)throw Error('Authenticated reporting HTTP '+board.status);
+              const metrics=(await board.json()).data?.external_executive_metrics;
+              if(!metrics?.google_diagnostic){await new Promise(resolve=>setTimeout(resolve,8000));continue;}
+              console.log(JSON.stringify({google_diagnostic:metrics.google_diagnostic,ga4:metrics.ga4?.metrics,search_console:metrics.search_console?.metrics}));
+              observed=true;
+              break;
+            }
+            if(!observed)throw Error('Production diagnostic not yet available');
+          }finally{
+            if(cookie)try{await fetch(base+'/api/v1/operator/auth/logout',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},body:'{}'});}catch{}
+            const end=q(new Date().toISOString());
+            sql('UPDATE gv8_operator_sessions SET revoked_at='+end+' WHERE operator_id='+q(id)+' AND credential_id='+q(cred)+' AND revoked_at IS NULL; UPDATE gv8_operator_credentials SET status=\'disabled\',updated_at='+end+' WHERE operator_id='+q(id)+' AND credential_id='+q(cred)+'; UPDATE gv8_operator_invitations SET expires_at='+end+' WHERE invitation_hash='+q(hash)+' AND operator_id='+q(id));
+            console.log('Temporary release operator revoked; no customer or commercial records changed.');
+          }
+          NODE
+
